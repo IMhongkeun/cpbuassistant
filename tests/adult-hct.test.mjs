@@ -251,7 +251,7 @@ test("AHD KRC settings are department-fixed: 250 mL/unit and product Hct 66% (0.
   assert.match(adult, /const productHct = String\(KRC_PRODUCT_HCT_PERCENT\)/)
   assert.doesNotMatch(adult, /id="ahd-product-hct"/)
   assert.equal((adult.match(/<FixedValue label=/g) || []).length, 2)
-  assert.match(adult, /label="UF\/HF 제거 \(mL\)"/)
+  assert.match(adult, /label="별도 HF 제거 \(mL\)"/)
   assert.doesNotMatch(adult, /수분/)
 })
 
@@ -325,8 +325,8 @@ test("AHD UI exposes KRC infusion mode toggle and Current Hct hint for the targe
   assert.match(adult, /aria-label="KRC 주입 방식"/)
   assert.match(adult, /krcMode: \{ value: krcModeRaw, set: setKrcModeRaw \}/)
   assert.match(adult, /setKrcModeRaw\(DEFAULT_KRC_INFUSION_MODE\)/)
-  assert.match(adult, /필요 KRC · HF 없이 추가/)
-  assert.match(adult, /필요 KRC · 동량 HF\/UF/)
+  assert.match(adult, /필요 KRC · HF X \(Volume 증가\)/)
+  assert.match(adult, /필요 KRC · HF O \(Volume 유지\)/)
   assert.match(adult, /Current Hct \(%\)를 먼저 입력해야 계산됩니다/)
 })
 
