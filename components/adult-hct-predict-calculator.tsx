@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Droplets, HeartPulse, RefreshCcw } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -13,7 +13,49 @@ import {
   ADULT_BLOOD_VOLUME_ML_PER_KG,
   KRC_VOLUME_ML_PER_UNIT,
   KRC_PRODUCT_HCT_PERCENT,
+  DEFAULT_KRC_INFUSION_MODE,
+  type KrcInfusionMode,
 } from "@/lib/adult-hct"
+
+// Visual identity per KRC infusion mode so the toggle, result cards and
+// target cards read the same colour/label everywhere.
+const KRC_MODE_STYLE: Record<KrcInfusionMode, {
+  short: string
+  title: string
+  detail: string
+  active: string
+  card: string
+  badge: string
+}> = {
+  "matched-uf": {
+    short: "동량 HF/UF",
+    title: "KRC + 동량 HF/UF",
+    detail: "Volume 유지 · KRC 주입량만큼 HF/UF 제거",
+    active: "bg-teal-600 text-white shadow-sm",
+    card: "border-teal-300 bg-teal-50",
+    badge: "bg-teal-600 text-white",
+  },
+  "volume-add": {
+    short: "HF 없이 추가",
+    title: "KRC만 추가 (HF 없음)",
+    detail: "Reservoir 낮을 때 · KRC 용량만큼 Volume 증가",
+    active: "bg-orange-500 text-white shadow-sm",
+    card: "border-orange-300 bg-orange-50",
+    badge: "bg-orange-500 text-white",
+  },
+}
+
+function isKrcMode(value: string): value is KrcInfusionMode {
+  return value === "matched-uf" || value === "volume-add"
+}
+
+function ModeBadge({ mode }: { mode: KrcInfusionMode }) {
+  return (
+    <span className={"inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-bold " + KRC_MODE_STYLE[mode].badge}>
+      {KRC_MODE_STYLE[mode].short}
+    </span>
+  )
+}
 
 type NumericFieldProps = {
   id: string
@@ -63,15 +105,23 @@ function ResultCard({
   value,
   caption,
   prominent = false,
+  toneClassName,
+  badge,
 }: {
   label: string
   value: string
   caption?: string
   prominent?: boolean
+  toneClassName?: string
+  badge?: ReactNode
 }) {
+  const tone = toneClassName ?? (prominent ? "border-teal-200 bg-teal-50" : "border-slate-200 bg-slate-50")
   return (
-    <div className={"rounded-xl border p-4 " + (prominent ? "border-teal-200 bg-teal-50" : "border-slate-200 bg-slate-50")}>
-      <p className="text-xs font-semibold text-slate-600">{label}</p>
+    <div className={"rounded-xl border p-4 " + tone}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-slate-600">{label}</p>
+        {badge}
+      </div>
       <p className={"mt-1 font-bold tabular-nums text-slate-900 " + (prominent ? "text-3xl" : "text-2xl")}>{value}</p>
       {caption && <p className="mt-1 text-xs text-slate-500">{caption}</p>}
     </div>
@@ -119,6 +169,10 @@ export default function AdultHctPredictCalculator() {
   const [fluidRemoved, setFluidRemoved] = useState("")
   const [plannedKrcUnits, setPlannedKrcUnits] = useState("")
   const [desiredOnPumpHct, setDesiredOnPumpHct] = useState("")
+  // Stored as string for workspace sync; anything unknown falls back to matched HF/UF.
+  const [krcModeRaw, setKrcModeRaw] = useState<string>(DEFAULT_KRC_INFUSION_MODE)
+  const krcMode: KrcInfusionMode = isKrcMode(krcModeRaw) ? krcModeRaw : DEFAULT_KRC_INFUSION_MODE
+  const krcStyle = KRC_MODE_STYLE[krcMode]
 
   // Patient Workspace only: shared weight/Pre Hct and saved inputs (no effect in quick mode).
   const workspaceSync = useWorkspaceSync("adult-hct", {
@@ -132,6 +186,7 @@ export default function AdultHctPredictCalculator() {
     fluidRemoved: { value: fluidRemoved, set: setFluidRemoved },
     plannedKrcUnits: { value: plannedKrcUnits, set: setPlannedKrcUnits },
     desiredOnPumpHct: { value: desiredOnPumpHct, set: setDesiredOnPumpHct },
+    krcMode: { value: krcModeRaw, set: setKrcModeRaw },
   })
 
   const preResult = useMemo(() => {
@@ -170,11 +225,12 @@ export default function AdultHctPredictCalculator() {
         crystalloidAddedMl: asOptionalAdjustment(crystalloidAdded),
         fluidRemovedMl: asOptionalAdjustment(fluidRemoved),
         productHctPercent: asNumber(productHct),
+        krcMode,
       })
     } catch {
       return null
     }
-  }, [currentEstimatedVolume, currentHct, plannedKrcUnits, crystalloidAdded, fluidRemoved, productHct])
+  }, [currentEstimatedVolume, currentHct, plannedKrcUnits, crystalloidAdded, fluidRemoved, productHct, krcMode])
 
   // Independent desired-Hct scenarios always start at the *measured* Current Hct
   // and (weight × edited coefficient) + edited priming, not after planned interventions.
@@ -206,6 +262,7 @@ export default function AdultHctPredictCalculator() {
     setFluidRemoved("")
     setPlannedKrcUnits("")
     setDesiredOnPumpHct("")
+    setKrcModeRaw(DEFAULT_KRC_INFUSION_MODE)
     workspaceSync.refillPatient()
   }
 
@@ -226,7 +283,7 @@ export default function AdultHctPredictCalculator() {
             </button>
           </div>
           <p className="text-sm text-slate-600">
-            성인 전용 · EBV 계수 기본값 {ADULT_BLOOD_VOLUME_ML_PER_KG} mL/kg (수정 가능) · KRC 250 mL/unit. Priming은 동량 대체, 수술 중 KRC 주입은 동일량 HF/UF를 적용합니다.
+            성인 전용 · EBV 계수 기본값 {ADULT_BLOOD_VOLUME_ML_PER_KG} mL/kg (수정 가능) · KRC 250 mL/unit. Priming은 동량 대체, 수술 중 KRC 주입은 기본 동량 HF/UF를 적용하며 HF 없이 추가하는 방식도 선택할 수 있습니다.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -326,15 +383,32 @@ export default function AdultHctPredictCalculator() {
         <CardHeader className="pb-3">
           <CardTitle className="text-lg">수술 중 Hct 계산</CardTitle>
           <p className="text-xs text-slate-600">
-            실측 Hct를 기준으로 Crystalloid 추가·제거 및 KRC 주입 후 예상 Hct를 계산합니다. KRC는 1 unit당 250 mL이며 동량 HF/UF를 자동 적용합니다.
+            실측 Hct를 기준으로 Crystalloid 추가·제거 및 KRC 주입 후 예상 Hct를 계산합니다. KRC는 1 unit당 250 mL이며, 아래에서 KRC 주입 방식(동량 HF/UF 또는 HF 없이 추가)을 선택합니다.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div>
+            <p className="mb-2 text-xs font-semibold text-slate-700">KRC 주입 방식</p>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="KRC 주입 방식">
+              {(["matched-uf", "volume-add"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={krcMode === mode}
+                  onClick={() => setKrcModeRaw(mode)}
+                  className={"rounded-lg px-3 py-2 text-left transition-colors " + (krcMode === mode ? KRC_MODE_STYLE[mode].active : "text-slate-600 hover:bg-white/70 hover:text-slate-900")}
+                >
+                  <span className="block text-sm font-bold">{KRC_MODE_STYLE[mode].title}</span>
+                  <span className={"block text-[11px] " + (krcMode === mode ? "text-white/90" : "text-slate-500")}>{KRC_MODE_STYLE[mode].detail}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <NumericField id="ahd-current-hct" label="Current Hct (%)" value={currentHct} onChange={setCurrentHct} min="0.1" required />
             <NumericField id="ahd-krc-units" label="RBC (KRC) 주입 (unit)" value={plannedKrcUnits} onChange={setPlannedKrcUnits} min="0" step="1" note="정수 unit만 허용 · 1 unit = 250 mL" />
             <NumericField id="ahd-crystalloid-added" label="Crystalloid 추가 (mL)" value={crystalloidAdded} onChange={setCrystalloidAdded} min="0" />
-            <NumericField id="ahd-fluid-removed" label="UF/HF 제거 (mL)" value={fluidRemoved} onChange={setFluidRemoved} min="0" note="KRC 주입과 동량 HF/UF 외에 추가로 제거한 양" />
+            <NumericField id="ahd-fluid-removed" label="UF/HF 제거 (mL)" value={fluidRemoved} onChange={setFluidRemoved} min="0" note={krcMode === "matched-uf" ? "KRC 주입과 동량 HF/UF 외에 추가로 제거한 양" : "HF 없이 추가 모드 · 실제로 제거한 UF/HF 양만 입력"} />
           </div>
           <p className="text-xs text-slate-600">
             Current volume estimate: {currentEstimatedVolume === null ? "—" : format(currentEstimatedVolume, 0) + " mL"}
@@ -342,45 +416,71 @@ export default function AdultHctPredictCalculator() {
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-live="polite">
             <ResultCard prominent label="수술 중 예상 Hct (%)"
+              toneClassName={krcStyle.card}
+              badge={<ModeBadge mode={krcMode} />}
               value={onPumpResult?.plannedFeasible && onPumpResult.predictedHctPercent !== null ? format(onPumpResult.predictedHctPercent) + "%" : "—"}
               caption={onPumpResult?.hctChangePoints !== null && onPumpResult?.hctChangePoints !== undefined
                 ? "현재 Hct 대비 " + (onPumpResult.hctChangePoints >= 0 ? "+" : "") + format(onPumpResult.hctChangePoints) + " %p" : undefined} />
             <ResultCard label="예상 최종 Volume (mL)"
               value={onPumpResult?.plannedFeasible ? format(onPumpResult.finalVolumeMl, 0) + " mL" : "—"}
-              caption="Crystalloid 추가 − 별도 UF/HF 제거 (KRC 주입과 동량 HF/UF는 상쇄)" />
-            <ResultCard label="KRC 주입에 따른 HF/UF (mL)"
-              value={onPumpResult?.plannedFeasible ? format(onPumpResult.matchedKrcUfMl, 0) + " mL" : "—"}
-              caption="KRC 주입량과 동량" />
+              caption={krcMode === "matched-uf"
+                ? "Crystalloid 추가 − 별도 UF/HF 제거 (KRC 주입과 동량 HF/UF는 상쇄)"
+                : "Crystalloid 추가 − UF/HF 제거 + KRC 주입량 (HF 없이 Volume 증가)"} />
+            {krcMode === "matched-uf" ? (
+              <ResultCard label="KRC 주입에 따른 HF/UF (mL)"
+                value={onPumpResult?.plannedFeasible ? format(onPumpResult.matchedKrcUfMl, 0) + " mL" : "—"}
+                caption="KRC 주입량과 동량" />
+            ) : (
+              <ResultCard label="KRC 주입에 따른 Volume 증가 (mL)"
+                value={onPumpResult?.plannedFeasible ? "+" + format(onPumpResult.krcNetVolumeMl, 0) + " mL" : "—"}
+                caption="HF 없음 · reservoir 여유 용량 확인" />
+            )}
             <ResultCard label="총 UF/HF 제거 (mL)"
               value={onPumpResult?.plannedFeasible ? format(onPumpResult.totalUfMl, 0) + " mL" : "—"}
-              caption="KRC 동량 HF/UF + 별도로 입력한 제거량" />
+              caption={krcMode === "matched-uf" ? "KRC 동량 HF/UF + 별도로 입력한 제거량" : "별도로 입력한 제거량만 (KRC 동량 HF/UF 없음)"} />
           </div>
           <section aria-labelledby="ahd-target-heading" className="space-y-4 rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-4 sm:p-5">
             <div className="border-b border-indigo-200 pb-3">
               <h3 id="ahd-target-heading" className="text-lg font-bold text-indigo-950 sm:text-xl">목표 Hct 맞추기</h3>
               <p className="mt-1 text-xs font-medium text-indigo-700">별도 계산 · 위의 수술 중 변경값과 독립적</p>
             </div>
-            <NumericField id="ahd-pump-desired" label="Desired Hct (%)" value={desiredOnPumpHct} onChange={setDesiredOnPumpHct} min="0.1" />
+            <div className="space-y-1.5">
+              <NumericField id="ahd-pump-desired" label="Desired Hct (%)" value={desiredOnPumpHct} onChange={setDesiredOnPumpHct} min="0.1" />
+              {currentHct.trim() === "" ? (
+                <p className="text-xs font-medium text-amber-700" role="note">
+                  ※ 위 &lsquo;수술 중 Hct 계산&rsquo;의 Current Hct (%)를 먼저 입력해야 계산됩니다.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  기준: 위 &lsquo;수술 중 Hct 계산&rsquo;의 Current Hct {currentHct}% 사용
+                </p>
+              )}
+            </div>
             <p className="text-xs text-slate-600">
               목표 계산은 위의 KRC 주입·Crystalloid 변경 시뮬레이션과 별개입니다.
               Current Hct와 기본 순환혈액량 (Weight × 입력한 혈액량 계수 + priming)을 그대로 사용합니다.
             </p>
             {targetResult && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-live="polite">
-                <div className="rounded-xl border border-teal-200 bg-teal-50 p-4">
-                  <p className="text-xs font-semibold text-slate-700">KRC만 주입 · 동량 HF/UF (Net volume 0)</p>
-                  {targetResult.rbcOnlyReachable && targetResult.targetFeasible && targetResult.requiredKrcExactMl !== null && targetResult.requiredKrcEquivalentUnits !== null ? (
+                <div className={"rounded-xl border-2 p-4 " + KRC_MODE_STYLE["matched-uf"].card}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-700">필요 KRC · 동량 HF/UF (Net volume 0)</p>
+                    <ModeBadge mode="matched-uf" />
+                  </div>
+                  {krcMode === "matched-uf" && <p className="mt-1 text-[11px] font-semibold text-teal-700">● 현재 선택한 주입 방식</p>}
+                  {targetResult.rbcOnlyReachable && targetResult.targetFeasible && targetResult.requiredKrcUnits !== null && targetResult.requiredKrcEquivalentUnits !== null && targetResult.requiredKrcExactMl !== null ? (
                     <>
                       <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">
-                        {format(targetResult.requiredKrcExactMl, 0)} mL
+                        {targetResult.requiredKrcUnits} unit
+                        <span className="ml-1 text-sm font-semibold text-slate-600">({format(targetResult.requiredKrcUnits * KRC_VOLUME_ML_PER_UNIT, 0)} mL)</span>
                       </p>
                       <p className="mt-1 text-sm font-semibold text-slate-700">
-                        {format(targetResult.requiredKrcEquivalentUnits, 2)} unit (250 mL/unit 환산)
+                        계산값 {format(targetResult.requiredKrcEquivalentUnits, 2)} unit · {format(targetResult.requiredKrcExactMl, 0)} mL
                       </p>
                       <p className="mt-2 text-xs text-slate-600">
-                        실제 정수 unit 기준 {targetResult.requiredKrcUnits} unit
-                        {" · "}예상 Hct {format(targetResult.projectedTargetHctPercent ?? 0)}%
-                        {" · "}KRC 주입량만큼 HF/UF 동량 제거
+                        {targetResult.requiredKrcUnits} unit 주입 시 예상 Hct {format(targetResult.projectedTargetHctPercent ?? 0)}%
+                        {" · "}HF/UF {format(targetResult.requiredKrcUnits * KRC_VOLUME_ML_PER_UNIT, 0)} mL 동량 제거
+                        {" · "}최종 Volume {format(targetResult.baselineVolumeMl, 0)} mL
                       </p>
                     </>
                   ) : (
@@ -391,7 +491,36 @@ export default function AdultHctPredictCalculator() {
                     </p>
                   )}
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className={"rounded-xl border-2 p-4 " + KRC_MODE_STYLE["volume-add"].card}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-700">필요 KRC · HF 없이 추가 (Volume 증가)</p>
+                    <ModeBadge mode="volume-add" />
+                  </div>
+                  {krcMode === "volume-add" && <p className="mt-1 text-[11px] font-semibold text-orange-700">● 현재 선택한 주입 방식</p>}
+                  {targetResult.volumeAddReachable && targetResult.volumeAddUnits !== null && targetResult.volumeAddEquivalentUnits !== null && targetResult.volumeAddExactMl !== null ? (
+                    <>
+                      <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">
+                        {targetResult.volumeAddUnits} unit
+                        <span className="ml-1 text-sm font-semibold text-slate-600">({format(targetResult.volumeAddMl ?? 0, 0)} mL)</span>
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-slate-700">
+                        계산값 {format(targetResult.volumeAddEquivalentUnits, 2)} unit · {format(targetResult.volumeAddExactMl, 0)} mL
+                      </p>
+                      <p className="mt-2 text-xs text-slate-600">
+                        {targetResult.volumeAddUnits} unit 주입 시 예상 Hct {format(targetResult.volumeAddProjectedHctPercent ?? 0)}%
+                        {" · "}Volume +{format(targetResult.volumeAddMl ?? 0, 0)} mL → {format(targetResult.volumeAddFinalVolumeMl ?? 0, 0)} mL
+                      </p>
+                      <p className="mt-1 text-xs text-orange-800">HF 없이 KRC 용량이 그대로 추가되므로 reservoir 여유 용량을 확인하세요.</p>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-sm text-amber-800">
+                      {targetResult.rbcOnlyReachable === false
+                        ? "현재 Hct보다 낮은 목표는 KRC 주입만으로 달성할 수 없습니다."
+                        : `HF 없이 KRC만 추가하면 KRC product Hct(${KRC_PRODUCT_HCT_PERCENT}%) 이상에는 도달할 수 없습니다.`}
+                    </p>
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
                   <p className="text-xs font-semibold text-slate-700">Crystalloid 추가 또는 UF/HF 제거만 할 때 (mL)</p>
                   <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">
                     {targetResult.fluidOnlyAdjustmentMl === null ? "—"
@@ -410,7 +539,7 @@ export default function AdultHctPredictCalculator() {
                 </div>
               </div>
             )}
-            {desiredOnPumpHct.trim() && !targetResult && (
+            {desiredOnPumpHct.trim() && currentHct.trim() !== "" && !targetResult && (
               <p className="text-sm text-amber-700" role="status">Desired Hct, Current Hct, Weight, 혈액량 계수와 prime 입력값을 확인해주세요.</p>
             )}
           </section>

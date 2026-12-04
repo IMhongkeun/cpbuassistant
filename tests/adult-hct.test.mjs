@@ -254,3 +254,78 @@ test("AHD KRC settings are department-fixed: 250 mL/unit and product Hct 66% (0.
   assert.match(adult, /label="UF\/HF 제거 \(mL\)"/)
   assert.doesNotMatch(adult, /수분/)
 })
+
+test("volume-add mode: KRC without HF increases volume and dilutes the KRC effect", () => {
+  const base = {
+    currentTotalVolumeMl: 5750, currentHctPercent: 25, krcUnits: 1,
+    crystalloidAddedMl: 0, fluidRemovedMl: 0, productHctPercent: 66,
+  }
+  const matched = predictAdultOnPumpHct(base)
+  const added = predictAdultOnPumpHct({ ...base, krcMode: "volume-add" })
+  assert.equal(matched.krcMode, "matched-uf")
+  near(matched.predictedHctPercent, (5750 * 0.25 + 250 * 0.66) / 5750 * 100)
+  near(matched.finalVolumeMl, 5750)
+  assert.equal(added.krcMode, "volume-add")
+  near(added.matchedKrcUfMl, 0)
+  near(added.krcNetVolumeMl, 250)
+  near(added.totalUfMl, 0)
+  near(added.finalVolumeMl, 6000)
+  near(added.predictedHctPercent, (5750 * 0.25 + 250 * 0.66) / 6000 * 100)
+  assert.ok(added.predictedHctPercent < matched.predictedHctPercent)
+
+  const mixed = predictAdultOnPumpHct({
+    ...base, krcUnits: 2, crystalloidAddedMl: 300, fluidRemovedMl: 200, krcMode: "volume-add",
+  })
+  near(mixed.finalVolumeMl, 5750 + 100 + 500)
+  near(mixed.totalUfMl, 200)
+  near(mixed.predictedHctPercent, (5750 * 0.25 + 500 * 0.66) / 6350 * 100)
+  assert.throws(() => predictAdultOnPumpHct({ ...base, krcMode: "other" }), RangeError)
+})
+
+test("target helper also returns KRC units needed without HF (volume-add)", () => {
+  const result = predictAdultOnPumpHct({
+    currentTotalVolumeMl: 5750, currentHctPercent: 25, krcUnits: 0,
+    crystalloidAddedMl: 0, fluidRemovedMl: 0, productHctPercent: 66, desiredHctPercent: 28,
+  })
+  const exact = 5750 * (0.28 - 0.25) / (0.66 - 0.28)
+  near(result.volumeAddExactMl, exact)
+  near(result.volumeAddEquivalentUnits, exact / 250)
+  assert.equal(result.volumeAddReachable, true)
+  assert.equal(result.volumeAddUnits, 2)
+  near(result.volumeAddMl, 500)
+  near(result.volumeAddFinalVolumeMl, 6250)
+  near(result.volumeAddProjectedHctPercent, (5750 * 0.25 + 500 * 0.66) / 6250 * 100)
+  // Substituting the exact dose recovers the target Hct.
+  near((5750 * 0.25 + exact * 0.66) / (5750 + exact) * 100, 28)
+  // HF-free dose is always at least the matched-HF dose for the same target.
+  assert.ok(result.volumeAddExactMl >= result.requiredKrcExactMl)
+  assert.equal(result.requiredKrcUnits, 2)
+})
+
+test("volume-add target: same Hct needs zero, below current or >= product Hct unreachable", () => {
+  const base = {
+    currentTotalVolumeMl: 5750, currentHctPercent: 25, krcUnits: 0,
+    crystalloidAddedMl: 0, fluidRemovedMl: 0, productHctPercent: 66,
+  }
+  const same = predictAdultOnPumpHct({ ...base, desiredHctPercent: 25 })
+  assert.equal(same.volumeAddUnits, 0)
+  near(same.volumeAddExactMl, 0)
+  const lower = predictAdultOnPumpHct({ ...base, desiredHctPercent: 20 })
+  assert.equal(lower.volumeAddReachable, false)
+  assert.equal(lower.volumeAddUnits, null)
+  for (const desired of [66, 70]) {
+    const high = predictAdultOnPumpHct({ ...base, desiredHctPercent: desired })
+    assert.equal(high.volumeAddReachable, false)
+    assert.equal(high.volumeAddExactMl, null)
+  }
+})
+
+test("AHD UI exposes KRC infusion mode toggle and Current Hct hint for the target section", () => {
+  const adult = readFileSync(new URL("../components/adult-hct-predict-calculator.tsx", import.meta.url), "utf8")
+  assert.match(adult, /aria-label="KRC 주입 방식"/)
+  assert.match(adult, /krcMode: \{ value: krcModeRaw, set: setKrcModeRaw \}/)
+  assert.match(adult, /setKrcModeRaw\(DEFAULT_KRC_INFUSION_MODE\)/)
+  assert.match(adult, /필요 KRC · HF 없이 추가/)
+  assert.match(adult, /필요 KRC · 동량 HF\/UF/)
+  assert.match(adult, /Current Hct \(%\)를 먼저 입력해야 계산됩니다/)
+})

@@ -2,7 +2,9 @@
 
 // AHD adult CPB defaults: editable EBV coefficient 65 mL/kg; KRC 250 mL per unit.
 // Pre-CPB: KRC replaces crystalloid within a fixed priming volume.
-// On-pump: KRC addition is always matched 1:1 by RBC-free HF/UF volume.
+// On-pump: KRC addition is matched 1:1 by RBC-free HF/UF volume by default
+// ("matched-uf"). With a low reservoir level the KRC can instead be given
+// without HF ("volume-add"), so the KRC volume is added to the circuit.
 // Separately entered crystalloid and fluid removal change total volume.
 // Simplified red-cell mass balance; verify against actual measured Hct and volumes.
 export const ADULT_BLOOD_VOLUME_ML_PER_KG = 65
@@ -19,6 +21,11 @@ export type AdultPreCpbInputs = {
   desiredHctPercent?: number
 }
 
+// "matched-uf": KRC volume removed again by equal HF/UF (net volume 0).
+// "volume-add": KRC given without HF, circulating volume rises by the KRC volume.
+export type KrcInfusionMode = "matched-uf" | "volume-add"
+export const DEFAULT_KRC_INFUSION_MODE: KrcInfusionMode = "matched-uf"
+
 export type AdultOnPumpInputs = {
   currentTotalVolumeMl: number
   currentHctPercent: number
@@ -27,6 +34,7 @@ export type AdultOnPumpInputs = {
   fluidRemovedMl: number
   productHctPercent: number
   desiredHctPercent?: number
+  krcMode?: KrcInfusionMode
 }
 
 function positive(value: number, field: string) {
@@ -97,13 +105,17 @@ export function predictAdultOnPumpHct(input: AdultOnPumpInputs) {
   if (!Number.isSafeInteger(krcUnits)) throw new RangeError("KRC units must be whole numbers.")
   const crystalloidAddedMl = nonnegative(input.crystalloidAddedMl, "Crystalloid addition")
   const fluidRemovedMl = nonnegative(input.fluidRemovedMl, "Fluid removal")
+  const krcMode: KrcInfusionMode = input.krcMode ?? DEFAULT_KRC_INFUSION_MODE
+  if (krcMode !== "matched-uf" && krcMode !== "volume-add") throw new RangeError("Unknown KRC infusion mode.")
   const krcAddedMl = krcUnits * KRC_VOLUME_ML_PER_UNIT
-  const matchedKrcUfMl = krcAddedMl
+  const matchedKrcUfMl = krcMode === "matched-uf" ? krcAddedMl : 0
+  // Volume the KRC itself leaves in the circuit (0 when matched HF/UF removes it).
+  const krcNetVolumeMl = krcAddedMl - matchedKrcUfMl
   const totalUfMl = matchedKrcUfMl + fluidRemovedMl
   const netCrystalloidChangeMl = crystalloidAddedMl - fluidRemovedMl
 
-  // KRC volume and matched UF cancel; only independent fluid change affects volume.
-  const finalVolumeMl = baselineVolumeMl + netCrystalloidChangeMl
+  // Matched mode: KRC volume and matched UF cancel. Volume-add mode: KRC volume stays.
+  const finalVolumeMl = baselineVolumeMl + netCrystalloidChangeMl + krcNetVolumeMl
   if (finalVolumeMl <= 0) throw new RangeError("Final circulating volume must be positive.")
   const baselineRedCellMl = baselineVolumeMl * currentFraction
   const finalRedCellMl = baselineRedCellMl + krcAddedMl * productFraction
@@ -122,6 +134,13 @@ export function predictAdultOnPumpHct(input: AdultOnPumpInputs) {
   let rbcOnlyReachable: boolean | null = null
   let fluidOnlyAdjustmentMl: number | null = null
   let fluidOnlyFinalVolumeMl: number | null = null
+  let volumeAddReachable: boolean | null = null
+  let volumeAddExactMl: number | null = null
+  let volumeAddEquivalentUnits: number | null = null
+  let volumeAddUnits: number | null = null
+  let volumeAddMl: number | null = null
+  let volumeAddFinalVolumeMl: number | null = null
+  let volumeAddProjectedHctPercent: number | null = null
   if (input.desiredHctPercent !== undefined) {
     const target = percent(input.desiredHctPercent, "Desired Hct")
 
@@ -141,6 +160,23 @@ export function predictAdultOnPumpHct(input: AdultOnPumpInputs) {
       targetFeasible = false
     }
 
+    // KRC-only target WITHOUT HF (low reservoir): KRC volume is added, so
+    // T = (Hc·V + p·x) / (V + x)  →  x = V·(T − Hc) / (p − T). Needs T < p.
+    if (target < currentFraction - 1e-10) {
+      volumeAddReachable = false
+    } else if (target >= productFraction - 1e-10) {
+      volumeAddReachable = false
+    } else {
+      volumeAddReachable = true
+      volumeAddExactMl = Math.max(0, baselineVolumeMl * (target - currentFraction) / (productFraction - target))
+      volumeAddEquivalentUnits = volumeAddExactMl / KRC_VOLUME_ML_PER_UNIT
+      volumeAddUnits = Math.ceil(Math.max(0, volumeAddEquivalentUnits - 1e-10))
+      volumeAddMl = volumeAddUnits * KRC_VOLUME_ML_PER_UNIT
+      volumeAddFinalVolumeMl = baselineVolumeMl + volumeAddMl
+      volumeAddProjectedHctPercent =
+        (baselineRedCellMl + volumeAddMl * productFraction) / volumeAddFinalVolumeMl * 100
+    }
+
     // Crystalloid-only target: preserve the measured baseline red-cell mass.
     // Signed delta > 0 means add crystalloid; delta < 0 means remove water.
     fluidOnlyFinalVolumeMl = baselineRedCellMl / target
@@ -148,14 +184,16 @@ export function predictAdultOnPumpHct(input: AdultOnPumpInputs) {
     if (Math.abs(fluidOnlyAdjustmentMl) < 1e-8) fluidOnlyAdjustmentMl = 0
   }
   return {
-    baselineVolumeMl, finalVolumeMl, krcUnits, krcAddedMl,
-    matchedKrcUfMl, crystalloidAddedMl, fluidRemovedMl, totalUfMl, netCrystalloidChangeMl,
+    krcMode, baselineVolumeMl, finalVolumeMl, krcUnits, krcAddedMl,
+    matchedKrcUfMl, krcNetVolumeMl, crystalloidAddedMl, fluidRemovedMl, totalUfMl, netCrystalloidChangeMl,
     predictedHctPercent,
     hctChangePoints: predictedHctPercent === null ? null : predictedHctPercent - input.currentHctPercent,
     plannedFeasible, requiredKrcUnits, requiredKrcMl,
     requiredKrcExactMl, requiredKrcEquivalentUnits, rbcOnlyReachable,
     requiredMatchedUfMl: requiredKrcMl, projectedTargetHctPercent, targetFeasible,
-    fluidOnlyAdjustmentMl, fluidOnlyFinalVolumeMl
+    fluidOnlyAdjustmentMl, fluidOnlyFinalVolumeMl,
+    volumeAddReachable, volumeAddExactMl, volumeAddEquivalentUnits, volumeAddUnits,
+    volumeAddMl, volumeAddFinalVolumeMl, volumeAddProjectedHctPercent
   }
 }
 
