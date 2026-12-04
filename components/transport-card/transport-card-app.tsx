@@ -15,6 +15,16 @@ import {
   seoulDateKey,
 } from "@/lib/transport-card"
 import { hasHolidayData, holidayOf } from "@/lib/korean-holidays"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 
 type AuthState = "checking" | "locked" | "unconfigured" | "open"
 
@@ -431,6 +441,11 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
   )
 }
 
+/** "혜란" → "혜란 님", "조무원님"처럼 이미 '님'이 붙어 있으면 그대로 */
+function honorific(name: string) {
+  return name.endsWith("님") ? name : `${name} 님`
+}
+
 function DeptBadge({ className = "" }: { className?: string }) {
   return (
     <span
@@ -470,7 +485,8 @@ function DayDetail({
 }) {
   const [name, setName] = useState("")
   const [note, setNote] = useState("")
-  const [confirmId, setConfirmId] = useState<string | null>(null)
+  // 취소는 누구나 할 수 있으므로, 예약한 본인이 맞는지 확인 창을 한 번 더 띄운다.
+  const [pendingCancel, setPendingCancel] = useState<CardReservation | null>(null)
   // 교통비카드가 이미 예약된 날: 부서카드로 쓸지, 다른 시간에 잠깐 교통비카드를 쓸지 먼저 묻는다.
   const [plan, setPlan] = useState<"dept" | "later" | null>(null)
   const transportTaken = items.filter((r) => r.card !== "dept")
@@ -486,12 +502,6 @@ function DayDetail({
       /* 저장소 사용 불가 */
     }
   }, [])
-
-  useEffect(() => {
-    if (!confirmId) return
-    const t = window.setTimeout(() => setConfirmId(null), 4000)
-    return () => window.clearTimeout(t)
-  }, [confirmId])
 
   const isPast = dayDiff(today, date) < 0
 
@@ -525,11 +535,7 @@ function DayDetail({
   }
 
   const remove = async (r: CardReservation) => {
-    if (confirmId !== r.id) {
-      setConfirmId(r.id)
-      return
-    }
-    setConfirmId(null)
+    setPendingCancel(null)
     const result = await runMutation(() =>
       api<{ reservations: CardReservation[] }>(`/api/card/reservations?id=${encodeURIComponent(r.id)}`, {
         method: "DELETE",
@@ -574,23 +580,56 @@ function DayDetail({
               </div>
               <button
                 type="button"
-                onClick={() => remove(r)}
+                onClick={() => setPendingCancel(r)}
                 disabled={busy}
-                className={
-                  "inline-flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors disabled:opacity-50 " +
-                  (confirmId === r.id
-                    ? "bg-[#B42318] text-white"
-                    : "border border-[#E3ECEA] bg-white text-[#8A4B45] hover:bg-[#FEF3F2]")
-                }
-                aria-label={confirmId === r.id ? `${r.name} 예약 취소 확인` : `${r.name} 예약 취소`}
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-[#E3ECEA] bg-white px-2.5 text-xs font-medium text-[#8A4B45] transition-colors hover:bg-[#FEF3F2] disabled:opacity-50"
+                aria-label={`${r.name} 예약 취소`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                {confirmId === r.id ? "한 번 더 누르면 취소" : "취소"}
+                취소
               </button>
             </li>
           ))}
         </ul>
       )}
+
+      <AlertDialog open={pendingCancel !== null} onOpenChange={(open) => !open && setPendingCancel(null)}>
+        <AlertDialogContent className="max-w-[calc(100%-2rem)] rounded-2xl p-5 sm:max-w-sm">
+          {pendingCancel && (
+            <>
+              <AlertDialogHeader className="text-left">
+                <AlertDialogTitle className="text-base text-[#18323B]">
+                  {honorific(pendingCancel.name)} 예약을 취소할까요?
+                </AlertDialogTitle>
+                <AlertDialogDescription asChild>
+                  <div className="space-y-2 text-sm text-[#536a70]">
+                    <div className="rounded-lg border border-[#E3ECEA] bg-[#F7FAF9] px-3 py-2">
+                      <p className="font-medium text-[#18323B]">
+                        {formatDateLabel(pendingCancel.date)} · {pendingCancel.name}
+                        {pendingCancel.card === "dept" && <DeptBadge className="ml-1.5" />}
+                      </p>
+                      {pendingCancel.note && <p className="mt-0.5 break-words text-xs">{pendingCancel.note}</p>}
+                    </div>
+                    <p className="leading-6">
+                      <strong className="text-[#B42318]">{honorific(pendingCancel.name)} 본인</strong>이 맞나요? 다른
+                      분의 예약이라면 먼저 그분께 확인해 주세요.
+                    </p>
+                  </div>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter className="gap-2">
+                <AlertDialogCancel className="h-11">아니요</AlertDialogCancel>
+                <AlertDialogAction
+                  className="h-11 bg-[#B42318] text-white hover:bg-[#912018]"
+                  onClick={() => remove(pendingCancel)}
+                >
+                  네, {pendingCancel.name} 본인이에요 · 취소
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
 
       <form onSubmit={add} className="space-y-2 border-t border-[#EEF3F2] pt-3">
         {needsChoice && (
