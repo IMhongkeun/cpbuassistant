@@ -251,7 +251,7 @@ test("AHD KRC settings are department-fixed: 250 mL/unit and product Hct 66% (0.
   assert.match(adult, /const productHct = String\(KRC_PRODUCT_HCT_PERCENT\)/)
   assert.doesNotMatch(adult, /id="ahd-product-hct"/)
   assert.equal((adult.match(/<FixedValue label=/g) || []).length, 2)
-  assert.match(adult, /label="별도 HF 제거 \(mL\)"/)
+  assert.match(adult, /label="Crystalloid 제거 \(mL\)"/)
   assert.doesNotMatch(adult, /수분/)
 })
 
@@ -328,6 +328,10 @@ test("AHD UI exposes KRC infusion mode toggle and Current Hct hint for the targe
   assert.match(adult, /필요 KRC · HF X \(Volume 증가\)/)
   assert.match(adult, /필요 KRC · HF O \(Volume 유지\)/)
   assert.match(adult, /Current Hct \(%\)를 먼저 입력해야 계산됩니다/)
+  assert.match(adult, /HF: hemofiltration/)
+  assert.match(adult, /label="KRC 주입에 따른 Volume 증가 \(mL\)"/)
+  assert.match(adult, /format\(onPumpResult\.krcNetVolumeMl, 0\)/)
+  assert.ok(adult.indexOf("계산상 필요 KRC") < adult.indexOf("정수 unit로 올림하면"))
 })
 
 test("AHD reservoir panel: optional level input, synced, reset, and SVG visual", () => {
