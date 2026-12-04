@@ -590,7 +590,7 @@ function DayDetail({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={NOTE_MAX}
-            placeholder="메모 (선택) 예: 야간수술 후 귀가"
+            placeholder="메모(선택)"
             aria-label="메모"
             className="h-11 rounded-lg border border-[#CFDCDA] px-3 text-base outline-none focus:border-[#006B6E] focus:ring-2 focus:ring-[#006B6E]/15 sm:text-sm"
           />
