@@ -152,6 +152,22 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
   // 조회 응답이 도착했을 때 값이 바뀌어 있으면 더 새로운 목록이 이미 반영된 것이므로 버린다.
   const epoch = useRef(0)
 
+  // 예약·취소는 이 화면 전체에서 한 번에 하나만 (날짜를 바꿔도 유지).
+  // 시작 시점에 epoch를 올려, 그 전에 출발한 조회 응답이 결과를 덮어쓰지 못하게 한다.
+  const mutatingRef = useRef(false)
+  const [mutating, setMutating] = useState(false)
+  const runMutation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+    if (mutatingRef.current) return null
+    mutatingRef.current = true
+    setMutating(true)
+    epoch.current++
+    try {
+      return await fn()
+    } finally {
+      mutatingRef.current = false
+      setMutating(false)
+    }
+  }, [])
   const applyMutation = useCallback((list: CardReservation[]) => {
     epoch.current++
     setReservations(list)
@@ -350,6 +366,8 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
           today={today}
           items={byDate.get(selected) ?? []}
           onChanged={applyMutation}
+          busy={mutating}
+          runMutation={runMutation}
           onUnauthorized={onUnauthorized}
         />
       </div>
@@ -400,16 +418,19 @@ function DayDetail({
   items,
   onChanged,
   onUnauthorized,
+  busy,
+  runMutation,
 }: {
   date: string
   today: string
   items: CardReservation[]
   onChanged: (list: CardReservation[]) => void
   onUnauthorized: () => void
+  busy: boolean
+  runMutation: <T>(fn: () => Promise<T>) => Promise<T | null>
 }) {
   const [name, setName] = useState("")
   const [note, setNote] = useState("")
-  const [busy, setBusy] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -432,13 +453,15 @@ function DayDetail({
     e.preventDefault()
     const trimmed = name.trim()
     if (!trimmed || busy) return
-    setBusy(true)
-    const { status, data } = await api<{ reservations: CardReservation[] }>("/api/card/reservations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, name: trimmed, note }),
-    }).catch(() => ({ status: 0, data: { reservations: [], error: "네트워크 오류입니다." } }))
-    setBusy(false)
+    const result = await runMutation(() =>
+      api<{ reservations: CardReservation[] }>("/api/card/reservations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date, name: trimmed, note }),
+      }).catch(() => ({ status: 0, data: { reservations: [] as CardReservation[], error: "네트워크 오류입니다." } })),
+    )
+    if (!result) return
+    const { status, data } = result
     if (status === 401) return onUnauthorized()
     if (status !== 201) {
       toast.error(data.error ?? "예약하지 못했습니다.")
@@ -460,12 +483,13 @@ function DayDetail({
       return
     }
     setConfirmId(null)
-    setBusy(true)
-    const { status, data } = await api<{ reservations: CardReservation[] }>(
-      `/api/card/reservations?id=${encodeURIComponent(r.id)}`,
-      { method: "DELETE" },
-    ).catch(() => ({ status: 0, data: { reservations: [], error: "네트워크 오류입니다." } }))
-    setBusy(false)
+    const result = await runMutation(() =>
+      api<{ reservations: CardReservation[] }>(`/api/card/reservations?id=${encodeURIComponent(r.id)}`, {
+        method: "DELETE",
+      }).catch(() => ({ status: 0, data: { reservations: [] as CardReservation[], error: "네트워크 오류입니다." } })),
+    )
+    if (!result) return
+    const { status, data } = result
     if (status === 401) return onUnauthorized()
     if (status === 200 || status === 404) {
       onChanged(data.reservations)
