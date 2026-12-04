@@ -492,7 +492,7 @@ export default function AdultHctPredictCalculator() {
               caption={krcMode === "matched-uf"
                 ? "Crystalloid 추가 − HF로 제거한 양"
                 : "Crystalloid 추가 − HF로 제거한 양 + KRC 주입량"} />
-            <ResultCard label="KRC 주입에 따른 Volume 증가 (mL)"
+            <ResultCard label={krcMode === "matched-uf" ? "KRC 주입에 따른 Volume 증가 (HF 적용 전, mL)" : "KRC 주입에 따른 Volume 증가 (mL)"}
               value={onPumpResult?.plannedFeasible ? "+" + format(onPumpResult.krcAddedMl, 0) + " mL" : "—"}
               caption={krcMode === "matched-uf" ? "같은 양을 HF로 제거 · Net 0 mL" : "HF 없이 회로에 남는 양"} />
             <ResultCard label="총 HF 제거 (mL)"
