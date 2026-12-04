@@ -1,34 +1,29 @@
-// 임시 진단용 (이 브랜치에서만, main에 머지하지 않음)
-import { get, head, put } from "@vercel/blob"
+// 임시 진단용 (이 브랜치에서만, main에 머지하지 않음) — 1KB 넘는 파일에서 W/ 제거 후 ifMatch 확인
+import { get, put } from "@vercel/blob"
 export const dynamic = "force-dynamic"
-const P = "transport-card/debug-etag.json"
+const P = "transport-card/debug-etag-big.json"
+const norm = (e: string) => e.replace(/^W\//, "")
 export async function GET() {
   const out: Record<string, unknown> = {}
+  const big = (v: number) => JSON.stringify({ v, pad: "가나다라마바사".repeat(200) })
   const step = async (k: string, fn: () => Promise<unknown>) => {
-    const t = Date.now()
-    try { out[k] = { ok: true, ms: Date.now() - t, v: await fn() } } catch (e) { out[k] = { ok: false, ms: Date.now() - t, err: String(e) } }
+    try { out[k] = { ok: true, v: await fn() } } catch (e) { out[k] = { ok: false, err: String(e) } }
   }
-  const g = async (useCache: boolean) => {
-    const r = await get(P, { access: "private", useCache })
+  const g = async (headers?: Record<string, string>) => {
+    const r = await get(P, { access: "private", useCache: false, headers })
     if (!r || r.statusCode !== 200) return null
-    return { etag: r.blob.etag, body: await new Response(r.stream).text(), hdrEtag: r.headers.get("etag"), age: r.headers.get("age"), xcache: r.headers.get("x-vercel-cache") }
+    const body = await new Response(r.stream).text()
+    return { etag: r.blob.etag, v: JSON.parse(body).v }
   }
-  await step("put1", async () => (await put(P, JSON.stringify({ v: 1, t: Date.now() }), { access: "private", allowOverwrite: true, addRandomSuffix: false, cacheControlMaxAge: 60, contentType: "application/json" })).etag)
-  await step("get1_nocache", () => g(false))
-  await step("head1", async () => (await head(P)).etag)
-  const e1 = (out.get1_nocache as any)?.v?.etag
-  await step("put2_ifMatch_getEtag", async () => (await put(P, JSON.stringify({ v: 2, t: Date.now() }), { access: "private", ifMatch: e1, addRandomSuffix: false, cacheControlMaxAge: 60, contentType: "application/json" })).etag)
-  await step("get2_nocache", () => g(false))
-  await step("get2_cache", () => g(true))
-  await step("head2", async () => (await head(P)).etag)
-  const e2 = (out.get2_nocache as any)?.v?.etag
-  await step("put3_ifMatch_getEtag", async () => (await put(P, JSON.stringify({ v: 3, t: Date.now() }), { access: "private", ifMatch: e2, addRandomSuffix: false, cacheControlMaxAge: 60, contentType: "application/json" })).etag)
-  const h = (out.head2 as any)?.v
-  await step("put4_ifMatch_headEtag_after3", async () => (await put(P, JSON.stringify({ v: 4 }), { access: "private", ifMatch: h, addRandomSuffix: false, cacheControlMaxAge: 60, contentType: "application/json" })).etag)
-  await step("get3_nocache", () => g(false))
-  await step("head3", async () => (await head(P)).etag)
-  // 실제 예약 파일은 읽기만
-  await step("real_get_nocache", async () => { const r = await get("transport-card/reservations.json", { access: "private", useCache: false }); return r && r.statusCode === 200 ? { etag: r.blob.etag, size: (await new Response(r.stream).text()).length } : null })
-  await step("real_head", async () => { const m = await head("transport-card/reservations.json"); return { etag: m.etag, size: m.size, uploadedAt: m.uploadedAt } })
+  await step("put1", async () => (await put(P, big(1), { access: "private", allowOverwrite: true, addRandomSuffix: false, contentType: "application/json" })).etag)
+  await step("get_default", () => g())
+  await step("get_identity", () => g({ "accept-encoding": "identity" }))
+  const raw = (out.get_default as any)?.v?.etag as string
+  await step("put_raw_etag", async () => (await put(P, big(2), { access: "private", ifMatch: raw, addRandomSuffix: false, contentType: "application/json" })).etag)
+  await step("put_normalized_etag", async () => (await put(P, big(3), { access: "private", ifMatch: norm(raw), addRandomSuffix: false, contentType: "application/json" })).etag)
+  await step("get_after", () => g())
+  const raw2 = (out.get_after as any)?.v?.etag as string
+  await step("put_normalized_again", async () => (await put(P, big(4), { access: "private", ifMatch: norm(raw2), addRandomSuffix: false, contentType: "application/json" })).etag)
+  await step("get_final", () => g())
   return Response.json(out, { headers: { "Cache-Control": "no-store" } })
 }
