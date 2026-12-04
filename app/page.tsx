@@ -1,7 +1,7 @@
 "use client" // Add this directive at the top to mark this as a client component
 
 import { useState, useEffect } from "react"
-import { Clock } from "lucide-react"
+import { Clock, CreditCard } from "lucide-react"
 import EchoZScoreTool from "../components/echo-zscore-tool"
 import SimpleCPBCalculator from "../components/simple-cpb-calculator"
 import ScmpFlowCalculator from "../components/scmp-flow-calculator"
@@ -1021,6 +1021,11 @@ const CPBUassistant = () => {
       )}
       </>)}
       </main>
+      <footer className="mx-auto flex max-w-6xl justify-end px-3 pb-6 sm:px-6">
+        <a href="/card" className="cpbu-card-link" aria-label="교통비카드 사용 예약">
+          <CreditCard className="h-3.5 w-3.5" aria-hidden="true" /> 교통비카드
+        </a>
+      </footer>
     </div>
   )
 }

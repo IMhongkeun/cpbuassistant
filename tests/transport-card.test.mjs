@@ -1,0 +1,111 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {
+  addReservation,
+  buildMonthGrid,
+  cleanText,
+  dayDiff,
+  emptyStore,
+  formatDateLabel,
+  groupByDate,
+  isValidDateKey,
+  parseStore,
+  passwordMatches,
+  pruneOld,
+  removeReservation,
+  seoulDateKey,
+  sessionToken,
+  sessionValid,
+  validateReservationInput,
+} from "../lib/transport-card.ts"
+
+const r = (id, date, name, createdAt = "2026-12-01T00:00:00Z") => ({ id, date, name, note: "", createdAt })
+
+test("date keys are validated strictly", () => {
+  assert.equal(isValidDateKey("2026-12-04"), true)
+  assert.equal(isValidDateKey("2028-02-29"), true)
+  assert.equal(isValidDateKey("2026-02-29"), false)
+  assert.equal(isValidDateKey("2026-13-01"), false)
+  assert.equal(isValidDateKey("2026-1-01"), false)
+  assert.equal(isValidDateKey(20261204), false)
+})
+
+test("Seoul date key does not depend on server timezone", () => {
+  // 2026-12-03 15:30 UTC = 2026-12-04 00:30 KST
+  assert.equal(seoulDateKey(new Date(Date.UTC(2026, 11, 3, 15, 30))), "2026-12-04")
+  assert.equal(seoulDateKey(new Date(Date.UTC(2026, 11, 3, 14, 59))), "2026-12-03")
+})
+
+test("dayDiff counts calendar days", () => {
+  assert.equal(dayDiff("2026-12-31", "2027-01-01"), 1)
+  assert.equal(dayDiff("2026-12-04", "2026-12-01"), -3)
+})
+
+test("reservation input validation and cleanup", () => {
+  const today = "2026-12-04"
+  const ok = validateReservationInput({ date: "2026-12-10", name: "  홍길동\n ", note: " 야간  CABG " }, today)
+  assert.deepEqual(ok, { ok: true, value: { date: "2026-12-10", name: "홍길동", note: "야간 CABG" } })
+  assert.equal(validateReservationInput({ date: "2026-12-10", name: "   " }, today).ok, false)
+  assert.equal(validateReservationInput({ date: "2026-02-30", name: "a" }, today).ok, false)
+  assert.equal(validateReservationInput({ date: "2029-12-10", name: "a" }, today).ok, false)
+  assert.equal(cleanText("x".repeat(50), 20).length, 20)
+})
+
+test("store parsing drops malformed entries and sorts", () => {
+  const store = parseStore({
+    reservations: [
+      r("b", "2026-12-10", "B"),
+      { id: "", date: "2026-12-01", name: "no id" },
+      { id: "c", date: "bad", name: "C" },
+      r("a", "2026-12-05", "A"),
+      "junk",
+    ],
+  })
+  assert.deepEqual(store.reservations.map((x) => x.id), ["a", "b"])
+  assert.deepEqual(parseStore(null), emptyStore())
+  assert.deepEqual(parseStore({ reservations: "x" }), emptyStore())
+})
+
+test("add / remove / prune", () => {
+  const today = "2026-12-04"
+  let store = { version: 1, reservations: [r("old", "2025-01-01", "Old"), r("x", "2026-12-05", "X")] }
+  store = addReservation(store, r("y", "2026-12-05", "Y", "2026-12-02T00:00:00Z"), today)
+  assert.deepEqual(store.reservations.map((x) => x.id), ["x", "y"], "old entry pruned, same-day sorted by createdAt")
+  const out = removeReservation(store, "x")
+  assert.equal(out.removed, true)
+  assert.deepEqual(out.store.reservations.map((x) => x.id), ["y"])
+  assert.equal(removeReservation(out.store, "missing").removed, false)
+  assert.equal(pruneOld({ version: 1, reservations: [r("p", "2026-01-01", "P")] }, today).reservations.length, 1)
+})
+
+test("groupByDate", () => {
+  const map = groupByDate([r("1", "2026-12-05", "A"), r("2", "2026-12-06", "B"), r("3", "2026-12-05", "C")])
+  assert.deepEqual(map.get("2026-12-05").map((x) => x.name), ["A", "C"])
+  assert.equal(map.get("2026-12-07"), undefined)
+})
+
+test("month grid starts on Sunday and fills whole weeks", () => {
+  const grid = buildMonthGrid(2026, 11) // December 2026, 1st is Tuesday
+  assert.equal(grid.length % 7, 0)
+  assert.equal(grid[0].key, "2026-11-29")
+  assert.equal(grid[0].inMonth, false)
+  assert.equal(grid[2].key, "2026-12-01")
+  assert.equal(grid[2].weekday, 2)
+  assert.equal(grid.filter((c) => c.inMonth).length, 31)
+  assert.equal(grid.at(-1).key, "2027-01-02")
+})
+
+test("date label in Korean", () => {
+  assert.equal(formatDateLabel("2026-12-04"), "12월 4일 (금)")
+})
+
+test("password session token", async () => {
+  assert.equal(await passwordMatches("test-pass.", "test-pass."), true)
+  assert.equal(await passwordMatches("test-pass", "test-pass."), false)
+  assert.equal(await passwordMatches("", ""), false)
+  const token = await sessionToken("pw-1")
+  assert.match(token, /^[0-9a-f]{64}$/)
+  assert.equal(await sessionValid(token, "pw-1"), true)
+  assert.equal(await sessionValid(token, "pw-2"), false, "changing the password invalidates sessions")
+  assert.equal(await sessionValid(undefined, "pw-1"), false)
+})

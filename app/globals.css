@@ -866,3 +866,26 @@ body {
   display: inline-flex; width: 26px; height: 26px; flex-shrink: 0; align-items: center; justify-content: center;
   border-radius: 999px; background: var(--cpbu-brand); color: #fff; font-size: .8rem; font-weight: 800;
 }
+
+/* 교통비카드 예약 (/card) */
+.tc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  width: 2.25rem;
+  border-radius: .5rem;
+  color: #536a70;
+}
+.tc-icon-btn:hover { background: #F4FAF9; color: #006B6E; }
+.cpbu-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 2.25rem;
+  padding: 0 .5rem;
+  border-radius: .5rem;
+  font-size: .75rem;
+  color: #8A9A9C;
+}
+.cpbu-card-link:hover { color: #006B6E; background: #F4FAF9; }
