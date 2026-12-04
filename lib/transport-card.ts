@@ -37,6 +37,14 @@ export const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 
+/**
+ * Blob을 읽을 때 응답이 압축되면(파일이 약 1KB를 넘으면) ETag가 약한 형태 W/"..."로 온다.
+ * 조건부 쓰기(ifMatch)는 강한 형태 "..."만 받으므로 W/ 접두어를 떼어 낸다.
+ */
+export function normalizeEtag(etag: string): string {
+  return etag.trim().replace(/^W\//i, "")
+}
+
 export function emptyStore(): CardStore {
   return { version: 1, reservations: [] }
 }
