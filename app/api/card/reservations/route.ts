@@ -1,4 +1,4 @@
-import { isAuthorized, json } from "@/lib/transport-card-auth"
+import { cardMembers, isAuthorized, json } from "@/lib/transport-card-auth"
 import { StoreNotConfiguredError, readStore, updateStore } from "@/lib/transport-card-store"
 import {
   type CardReservation,
@@ -24,7 +24,7 @@ export async function GET() {
   if (!(await isAuthorized())) return unauthorized()
   try {
     const { store } = await readStore()
-    return json({ reservations: store.reservations, today: seoulDateKey() })
+    return json({ reservations: store.reservations, today: seoulDateKey(), members: cardMembers() })
   } catch (error) {
     return failure(error)
   }

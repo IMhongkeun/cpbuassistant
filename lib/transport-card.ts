@@ -78,6 +78,23 @@ export function cleanText(value: unknown, max: number): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max)
 }
 
+export const MAX_MEMBERS = 60
+
+/** 부서원 이름 버튼 목록: 쉼표·줄바꿈 구분 문자열 → 정리·중복 제거, 입력 순서 유지 */
+export function parseMembers(raw: string | undefined | null): string[] {
+  if (!raw) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of raw.split(/[,\n]/)) {
+    const name = cleanText(part, NAME_MAX)
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    out.push(name)
+    if (out.length >= MAX_MEMBERS) break
+  }
+  return out
+}
+
 export type ReservationInput = { date: unknown; name: unknown; note?: unknown }
 
 export type ValidationResult =

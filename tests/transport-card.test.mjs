@@ -132,3 +132,11 @@ test("Korean public holidays (월력요항 2026·2027)", async () => {
   assert.deepEqual([...HOLIDAY_YEARS], [2026, 2027])
   assert.equal(hasHolidayData(2028), false)
 })
+
+test("member list parsing keeps order, trims and dedupes", async () => {
+  const { parseMembers } = await import("../lib/transport-card.ts")
+  assert.deepEqual(parseMembers(" 가, 나 ,,다\n가 , 라 "), ["가", "나", "다", "라"])
+  assert.deepEqual(parseMembers(undefined), [])
+  assert.deepEqual(parseMembers(""), [])
+  assert.equal(parseMembers(Array.from({ length: 80 }, (_, i) => `n${i}`).join(",")).length, 60)
+})

@@ -145,6 +145,7 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [view, setView] = useState(() => monthOf(seoulDateKey()))
   const [selected, setSelected] = useState(today)
   const [reservations, setReservations] = useState<CardReservation[]>([])
+  const [members, setMembers] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const detailRef = useRef<HTMLDivElement>(null)
@@ -178,12 +179,13 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
       if (!quiet) setLoading(true)
       const started = ++epoch.current
       try {
-        const { status, data } = await api<{ reservations: CardReservation[]; today?: string }>(
+        const { status, data } = await api<{ reservations: CardReservation[]; today?: string; members?: string[] }>(
           "/api/card/reservations",
         )
         if (status === 401) return onUnauthorized()
         if (status !== 200) throw new Error(data.error ?? "불러오지 못했습니다.")
         setToday(isValidDateKey(data.today) ? data.today : seoulDateKey())
+        if (Array.isArray(data.members)) setMembers(data.members.filter((m) => typeof m === "string"))
         if (started !== epoch.current) return
         setReservations(data.reservations ?? [])
         setLoadError("")
@@ -365,6 +367,7 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
           date={selected}
           today={today}
           items={byDate.get(selected) ?? []}
+          members={members}
           onChanged={applyMutation}
           busy={mutating}
           runMutation={runMutation}
@@ -420,10 +423,12 @@ function DayDetail({
   onUnauthorized,
   busy,
   runMutation,
+  members,
 }: {
   date: string
   today: string
   items: CardReservation[]
+  members: string[]
   onChanged: (list: CardReservation[]) => void
   onUnauthorized: () => void
   busy: boolean
@@ -548,12 +553,35 @@ function DayDetail({
             이 날은 이미 {items.map((r) => r.name).join(", ")} 님 예약이 있습니다. 같은 날 쓰려면 미리 서로 확인해 주세요.
           </p>
         )}
+        {members.length > 0 && (
+          <div role="group" aria-label="이름 선택" className="flex flex-wrap gap-1.5">
+            {members.map((m) => {
+              const active = name.trim() === m
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setName(m)}
+                  className={
+                    "min-h-9 rounded-full border px-3 text-sm font-medium transition-colors " +
+                    (active
+                      ? "border-[#006B6E] bg-[#006B6E] text-white"
+                      : "border-[#CFDCDA] bg-white text-[#18323B] hover:border-[#006B6E] hover:bg-[#F4FAF9]")
+                  }
+                >
+                  {m}
+                </button>
+              )
+            })}
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[9rem_1fr_auto]">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={NAME_MAX}
-            placeholder="이름"
+            placeholder={members.length > 0 ? "이름 (목록에 없으면 직접 입력)" : "이름"}
             aria-label="이름"
             autoComplete="name"
             className="h-11 rounded-lg border border-[#CFDCDA] px-3 text-base outline-none focus:border-[#006B6E] focus:ring-2 focus:ring-[#006B6E]/15 sm:text-sm"
