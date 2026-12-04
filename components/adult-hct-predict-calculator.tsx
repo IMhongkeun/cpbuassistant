@@ -492,15 +492,9 @@ export default function AdultHctPredictCalculator() {
               caption={krcMode === "matched-uf"
                 ? "Crystalloid 추가 − HF로 제거한 양"
                 : "Crystalloid 추가 − HF로 제거한 양 + KRC 주입량"} />
-            {krcMode === "matched-uf" ? (
-              <ResultCard label="KRC 주입에 따른 Volume 증가 (mL)"
-                value={onPumpResult?.plannedFeasible ? "+" + format(onPumpResult.krcNetVolumeMl, 0) + " mL" : "—"}
-                caption="HF로 KRC 주입량을 제거해 Volume 유지" />
-            ) : (
-              <ResultCard label="KRC 주입에 따른 Volume 증가 (mL)"
-                value={onPumpResult?.plannedFeasible ? "+" + format(onPumpResult.krcNetVolumeMl, 0) + " mL" : "—"}
-                caption="Reservoir 여유 용량 확인" />
-            )}
+            <ResultCard label="KRC 주입에 따른 Volume 증가 (mL)"
+              value={onPumpResult?.plannedFeasible ? "+" + format(onPumpResult.krcAddedMl, 0) + " mL" : "—"}
+              caption={krcMode === "matched-uf" ? "같은 양을 HF로 제거 · Net 0 mL" : "HF 없이 회로에 남는 양"} />
             <ResultCard label="총 HF 제거 (mL)"
               value={onPumpResult?.plannedFeasible ? format(onPumpResult.totalUfMl, 0) + " mL" : "—"}
               caption={krcMode === "matched-uf" ? "KRC 주입 시 HF + 별도 HF" : "별도 HF만 포함"} />
@@ -586,15 +580,11 @@ export default function AdultHctPredictCalculator() {
           <section aria-labelledby="ahd-target-heading" className="space-y-4 rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-4 sm:p-5">
             <div className="border-b border-indigo-200 pb-3">
               <h3 id="ahd-target-heading" className="text-lg font-bold text-indigo-950 sm:text-xl">목표 Hct 맞추기</h3>
-              <p className="mt-1 text-xs font-medium text-indigo-700">별도 계산 · 위의 수술 중 변경값은 반영하지 않음</p>
+              <p className="mt-1 text-xs font-medium text-indigo-700">수술 중 Current Hct 값이 입력되어 있어야 합니다.</p>
             </div>
             <div className="space-y-1.5">
               <NumericField id="ahd-pump-desired" label="Desired Hct (%)" value={desiredOnPumpHct} onChange={setDesiredOnPumpHct} min="0.1" />
-              {currentHct.trim() === "" ? (
-                <p className="text-xs font-medium text-amber-700" role="note">
-                  ※ 위 &lsquo;수술 중 Hct 계산&rsquo;의 Current Hct (%)를 먼저 입력해야 계산됩니다.
-                </p>
-              ) : (
+              {currentHct.trim() !== "" && (
                 <p className="text-xs text-slate-500">
                   Current Hct {currentHct}% 기준 · Weight × 혈액량 계수 + priming
                 </p>
@@ -604,7 +594,6 @@ export default function AdultHctPredictCalculator() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-live="polite">
                 <div className={"rounded-xl border-2 p-4 " + KRC_MODE_STYLE["matched-uf"].card}>
                   <p className="text-xs font-semibold text-slate-700">필요 KRC · HF O (Volume 유지)</p>
-                  {krcMode === "matched-uf" && <p className="mt-1 text-[11px] font-semibold text-teal-700">● 현재 선택한 주입 방식</p>}
                   {targetResult.rbcOnlyReachable && targetResult.targetFeasible && targetResult.requiredKrcUnits !== null && targetResult.requiredKrcEquivalentUnits !== null && targetResult.requiredKrcExactMl !== null ? (
                     <>
                       <p className="mt-2 text-sm text-slate-700">계산상 필요 KRC <strong className="text-xl tabular-nums text-slate-900">{format(targetResult.requiredKrcEquivalentUnits, 2)} unit</strong> · {format(targetResult.requiredKrcExactMl, 0)} mL</p>
@@ -630,7 +619,6 @@ export default function AdultHctPredictCalculator() {
                 </div>
                 <div className={"rounded-xl border-2 p-4 " + KRC_MODE_STYLE["volume-add"].card}>
                   <p className="text-xs font-semibold text-slate-700">필요 KRC · HF X (Volume 증가)</p>
-                  {krcMode === "volume-add" && <p className="mt-1 text-[11px] font-semibold text-orange-700">● 현재 선택한 주입 방식</p>}
                   {targetResult.volumeAddReachable && targetResult.volumeAddUnits !== null && targetResult.volumeAddEquivalentUnits !== null && targetResult.volumeAddExactMl !== null ? (
                     <>
                       <p className="mt-2 text-sm text-slate-700">계산상 필요 KRC <strong className="text-xl tabular-nums text-slate-900">{format(targetResult.volumeAddEquivalentUnits, 2)} unit</strong> · {format(targetResult.volumeAddExactMl, 0)} mL</p>
