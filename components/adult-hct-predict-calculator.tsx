@@ -16,7 +16,7 @@ import {
   DEFAULT_KRC_INFUSION_MODE,
   type KrcInfusionMode,
 } from "@/lib/adult-hct"
-import { hctToBloodColor, predictReservoirLevel, type ReservoirStatus } from "@/lib/reservoir"
+import { circuitVolumeChange, hctToBloodColor, predictReservoirLevel, type ReservoirStatus } from "@/lib/reservoir"
 import ReservoirVisual from "@/components/reservoir-visual"
 
 // Visual identity per KRC infusion mode so the toggle, result cards and
@@ -286,12 +286,27 @@ export default function AdultHctPredictCalculator() {
 
   // Net circuit change from the planned interventions shows up as reservoir level change.
   const reservoirNow = useMemo(() => reservoirAfter(reservoirLevel, 0), [reservoirLevel])
-  const reservoirForecast = useMemo(() => {
-    if (!onPumpResult?.plannedFeasible) return null
-    return reservoirAfter(reservoirLevel, onPumpResult.finalVolumeMl - onPumpResult.baselineVolumeMl)
-  }, [onPumpResult, reservoirLevel])
+  // Reservoir volume arithmetic does not depend on the Hct prediction being feasible,
+  // so the level forecast (and its warnings) is shown even when the Hct plan is rejected.
+  const circuitChange = useMemo(() => {
+    try {
+      return circuitVolumeChange({
+        crystalloidAddedMl: asOptionalAdjustment(crystalloidAdded),
+        fluidRemovedMl: asOptionalAdjustment(fluidRemoved),
+        krcUnits: asOptionalAdjustment(plannedKrcUnits),
+        krcMode,
+        krcVolumeMlPerUnit: KRC_VOLUME_ML_PER_UNIT,
+      })
+    } catch {
+      return null
+    }
+  }, [crystalloidAdded, fluidRemoved, plannedKrcUnits, krcMode])
+  const reservoirForecast = useMemo(
+    () => (circuitChange ? reservoirAfter(reservoirLevel, circuitChange.totalChangeMl) : null),
+    [circuitChange, reservoirLevel],
+  )
   const reservoirLevelInvalid = reservoirLevel.trim() !== "" && reservoirNow === null
-  const hasPlannedChange = !!onPumpResult && (onPumpResult.krcAddedMl > 0 || onPumpResult.crystalloidAddedMl > 0 || onPumpResult.fluidRemovedMl > 0)
+  const hasPlannedChange = !!circuitChange?.hasChange
   const currentHctValue = currentHct.trim() === "" ? null : asNumber(currentHct)
 
   const reset = () => {
@@ -511,18 +526,18 @@ export default function AdultHctPredictCalculator() {
                       {format(reservoirNow.currentLevelMl, 0)} mL
                     </dd>
                   </div>
-                  {onPumpResult?.plannedFeasible && (
+                  {circuitChange && (
                     <>
-                      {onPumpResult.crystalloidAddedMl > 0 && (
-                        <div className="flex justify-between gap-3 text-xs text-slate-500"><span>Crystalloid 추가</span><span className="tabular-nums">+{format(onPumpResult.crystalloidAddedMl, 0)} mL</span></div>
+                      {circuitChange.crystalloidAddedMl > 0 && (
+                        <div className="flex justify-between gap-3 text-xs text-slate-500"><span>Crystalloid 추가</span><span className="tabular-nums">+{format(circuitChange.crystalloidAddedMl, 0)} mL</span></div>
                       )}
-                      {onPumpResult.fluidRemovedMl > 0 && (
-                        <div className="flex justify-between gap-3 text-xs text-slate-500"><span>UF/HF 제거</span><span className="tabular-nums">−{format(onPumpResult.fluidRemovedMl, 0)} mL</span></div>
+                      {circuitChange.fluidRemovedMl > 0 && (
+                        <div className="flex justify-between gap-3 text-xs text-slate-500"><span>UF/HF 제거</span><span className="tabular-nums">−{format(circuitChange.fluidRemovedMl, 0)} mL</span></div>
                       )}
-                      {onPumpResult.krcAddedMl > 0 && (
+                      {circuitChange.krcAddedMl > 0 && (
                         <div className="flex justify-between gap-3 text-xs text-slate-500">
-                          <span>KRC {onPumpResult.krcUnits} unit {krcMode === "matched-uf" ? "(동량 HF/UF로 상쇄)" : "(HF 없음)"}</span>
-                          <span className="tabular-nums">{krcMode === "matched-uf" ? "±0" : "+" + format(onPumpResult.krcNetVolumeMl, 0)} mL</span>
+                          <span>KRC {circuitChange.krcUnits} unit {krcMode === "matched-uf" ? "(동량 HF/UF로 상쇄)" : "(HF 없음)"}</span>
+                          <span className="tabular-nums">{krcMode === "matched-uf" ? "±0" : "+" + format(circuitChange.krcNetVolumeMl, 0)} mL</span>
                         </div>
                       )}
                     </>
@@ -551,9 +566,9 @@ export default function AdultHctPredictCalculator() {
                   {RESERVOIR_STATUS_TEXT[reservoirForecast.predictedStatus]}
                 </p>
               )}
-              {reservoirNow && krcMode === "matched-uf" && (onPumpResult?.krcAddedMl ?? 0) > 0 && (
+              {reservoirNow && krcMode === "matched-uf" && (circuitChange?.krcAddedMl ?? 0) > 0 && (
                 <p className="text-xs text-slate-500">
-                  동량 HF/UF 모드: KRC를 먼저 주입하면 HF가 따라잡기 전까지 일시적으로 최대 +{format(onPumpResult!.krcAddedMl, 0)} mL 올라갈 수 있습니다.
+                  동량 HF/UF 모드: KRC를 먼저 주입하면 HF가 따라잡기 전까지 일시적으로 최대 +{format(circuitChange!.krcAddedMl, 0)} mL 올라갈 수 있습니다.
                 </p>
               )}
               <p className="text-xs text-slate-500">

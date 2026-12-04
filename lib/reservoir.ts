@@ -30,6 +30,9 @@ export const RESERVOIR_SCALE: ReadonlyArray<readonly [number, number]> = [
   [4500, 1],
 ]
 
+// Type-only import: erased at runtime, so this module stays dependency-free.
+import type { KrcInfusionMode } from "./adult-hct"
+
 export type ReservoirStatus = "empty" | "low" | "ok" | "over"
 
 /** Relative fill height (0–1) for a reservoir volume, clamped to the printed scale. */
@@ -66,6 +69,35 @@ export function predictReservoirLevel(currentLevelMl: number, volumeChangeMl: nu
     predictedLevelMl,
     currentStatus: reservoirStatus(currentLevelMl),
     predictedStatus: reservoirStatus(predictedLevelMl),
+  }
+}
+
+/**
+ * Net circuit volume change from the planned interventions. Pure volume arithmetic,
+ * independent of whether the Hct prediction is physically feasible, so reservoir
+ * warnings still appear when the Hct model rejects the plan.
+ */
+export function circuitVolumeChange(input: {
+  crystalloidAddedMl: number
+  fluidRemovedMl: number
+  krcUnits: number
+  krcMode: KrcInfusionMode
+  krcVolumeMlPerUnit: number
+}) {
+  const { crystalloidAddedMl, fluidRemovedMl, krcUnits, krcMode, krcVolumeMlPerUnit } = input
+  if (!Number.isFinite(crystalloidAddedMl) || crystalloidAddedMl < 0) throw new RangeError("Crystalloid addition must be zero or greater.")
+  if (!Number.isFinite(fluidRemovedMl) || fluidRemovedMl < 0) throw new RangeError("Fluid removal must be zero or greater.")
+  if (!Number.isSafeInteger(krcUnits) || krcUnits < 0) throw new RangeError("KRC units must be whole numbers.")
+  const krcAddedMl = krcUnits * krcVolumeMlPerUnit
+  const krcNetVolumeMl = krcMode === "volume-add" ? krcAddedMl : 0
+  return {
+    crystalloidAddedMl,
+    fluidRemovedMl,
+    krcUnits,
+    krcAddedMl,
+    krcNetVolumeMl,
+    totalChangeMl: crystalloidAddedMl - fluidRemovedMl + krcNetVolumeMl,
+    hasChange: crystalloidAddedMl > 0 || fluidRemovedMl > 0 || krcAddedMl > 0,
   }
 }
 

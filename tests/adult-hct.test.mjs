@@ -337,7 +337,7 @@ test("AHD reservoir panel: optional level input, synced, reset, and SVG visual",
   assert.match(adult, /setReservoirLevel\(""\)/)
   assert.match(adult, /id="ahd-reservoir-level"/)
   assert.match(adult, /<ReservoirVisual/)
-  assert.match(adult, /onPumpResult\.finalVolumeMl - onPumpResult\.baselineVolumeMl/)
+  assert.match(adult, /circuitVolumeChange\(\{/)
   // Target cards show the reservoir change for HF-free KRC and fluid-only paths.
   assert.match(adult, /volumeChangeMl=\{targetResult\.volumeAddMl \?\? 0\}/)
   assert.match(adult, /volumeChangeMl=\{targetResult\.fluidOnlyAdjustmentMl\}/)
