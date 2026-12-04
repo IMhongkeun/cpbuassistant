@@ -14,6 +14,7 @@ import {
   isValidDateKey,
   seoulDateKey,
 } from "@/lib/transport-card"
+import { hasHolidayData, holidayOf } from "@/lib/korean-holidays"
 
 type AuthState = "checking" | "locked" | "unconfigured" | "open"
 
@@ -278,13 +279,15 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
             const items = byDate.get(cell.key) ?? []
             const isToday = cell.key === today
             const isSelected = cell.key === selected
+            const holiday = holidayOf(cell.key)
+            const red = cell.weekday === 0 || holiday !== null
             return (
               <button
                 key={cell.key}
                 type="button"
                 onClick={() => pick(cell.key, cell.inMonth)}
                 aria-pressed={isSelected}
-                aria-label={`${formatDateLabel(cell.key)}${items.length ? `, 예약 ${items.map((r) => r.name).join(", ")}` : ""}`}
+                aria-label={`${formatDateLabel(cell.key)}${holiday ? ` ${holiday.name}` : ""}${items.length ? `, 예약 ${items.map((r) => r.name).join(", ")}` : ""}`}
                 className={
                   "flex min-h-[4.25rem] flex-col items-stretch gap-0.5 p-1 text-left align-top transition-colors sm:min-h-[5.5rem] sm:p-1.5 " +
                   (cell.inMonth ? "bg-white " : "bg-[#F7FAF9] ") +
@@ -298,7 +301,7 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
                       ? "bg-[#006B6E] text-white"
                       : !cell.inMonth
                         ? "text-[#AAB8BA]"
-                        : cell.weekday === 0
+                        : red
                           ? "text-[#C0392B]"
                           : cell.weekday === 6
                             ? "text-[#2563A8]"
@@ -307,6 +310,16 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
                 >
                   {cell.day}
                 </span>
+                {holiday && (
+                  <span
+                    className={
+                      "overflow-hidden whitespace-nowrap text-[0.625rem] font-medium leading-3 tracking-[-0.06em] sm:px-0.5 sm:text-[0.6875rem] sm:tracking-normal " +
+                      (cell.inMonth ? "text-[#C0392B]" : "text-[#D9A39C]")
+                    }
+                  >
+                    {holiday.short}
+                  </span>
+                )}
                 {items.slice(0, 2).map((r) => (
                   <span
                     key={r.id}
@@ -325,6 +338,9 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
             )
           })}
         </div>
+        {!hasHolidayData(view.year) && (
+          <p className="mt-2 text-xs text-[#8A9A9C]">{view.year}년 공휴일 정보는 아직 반영되지 않았습니다.</p>
+        )}
       </section>
 
       <div ref={detailRef} className="scroll-mt-3">
@@ -465,6 +481,9 @@ function DayDetail({
         <h3 id="tc-day-title" className="text-base font-semibold text-[#18323B]">
           {formatDateLabel(date)}
         </h3>
+        {holidayOf(date) && (
+          <span className="text-xs font-medium text-[#C0392B]">{holidayOf(date)!.name}</span>
+        )}
         {date === today && <span className="text-xs font-medium text-[#006B6E]">오늘</span>}
         {isPast && <span className="text-xs text-[#8A9A9C]">지난 날짜</span>}
       </div>

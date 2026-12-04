@@ -109,3 +109,26 @@ test("password session token", async () => {
   assert.equal(await sessionValid(token, "pw-2"), false, "changing the password invalidates sessions")
   assert.equal(await sessionValid(undefined, "pw-1"), false)
 })
+
+test("Korean public holidays (월력요항 2026·2027)", async () => {
+  const { KOREAN_HOLIDAYS, HOLIDAY_YEARS, holidayOf, hasHolidayData } = await import("../lib/korean-holidays.ts")
+  const keys = Object.keys(KOREAN_HOLIDAYS)
+  for (const k of keys) assert.equal(isValidDateKey(k), true, k)
+  const weekday = (k) => new Date(k + "T00:00:00Z").getUTCDay()
+  // 대체공휴일은 모두 평일
+  for (const k of keys) {
+    if (KOREAN_HOLIDAYS[k].name.startsWith("대체공휴일")) assert.ok(weekday(k) >= 1 && weekday(k) <= 5, k)
+  }
+  const count = (y) => keys.filter((k) => k.startsWith(`${y}-`)).length
+  assert.equal(count(2026), 22) // 월력요항 + 노동절·제헌절(2026.4 지정) + 지방선거(6/3)
+  assert.equal(count(2027), 24) // 우주항공청: 일요일 52일 + 24일 = 76일
+  assert.equal(holidayOf("2026-05-01").name, "노동절")
+  assert.equal(holidayOf("2026-06-03").short, "지방선거")
+  assert.equal(holidayOf("2026-09-25").name, "추석")
+  assert.equal(holidayOf("2027-02-09").name, "대체공휴일(설날)")
+  assert.equal(holidayOf("2027-12-27").name, "대체공휴일(기독탄신일)")
+  assert.equal(holidayOf("2026-12-03"), null) // 국민주권의 날: 기념일, 공휴일 아님
+  assert.equal(holidayOf("2026-05-04"), null)
+  assert.deepEqual([...HOLIDAY_YEARS], [2026, 2027])
+  assert.equal(hasHolidayData(2028), false)
+})
