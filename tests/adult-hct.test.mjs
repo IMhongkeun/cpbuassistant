@@ -329,3 +329,19 @@ test("AHD UI exposes KRC infusion mode toggle and Current Hct hint for the targe
   assert.match(adult, /필요 KRC · 동량 HF\/UF/)
   assert.match(adult, /Current Hct \(%\)를 먼저 입력해야 계산됩니다/)
 })
+
+test("AHD reservoir panel: optional level input, synced, reset, and SVG visual", () => {
+  const adult = readFileSync(new URL("../components/adult-hct-predict-calculator.tsx", import.meta.url), "utf8")
+  assert.match(adult, /const \[reservoirLevel, setReservoirLevel\] = useState\(""\)/)
+  assert.match(adult, /reservoirLevel: \{ value: reservoirLevel, set: setReservoirLevel \}/)
+  assert.match(adult, /setReservoirLevel\(""\)/)
+  assert.match(adult, /id="ahd-reservoir-level"/)
+  assert.match(adult, /<ReservoirVisual/)
+  assert.match(adult, /onPumpResult\.finalVolumeMl - onPumpResult\.baselineVolumeMl/)
+  // Target cards show the reservoir change for HF-free KRC and fluid-only paths.
+  assert.match(adult, /volumeChangeMl=\{targetResult\.volumeAddMl \?\? 0\}/)
+  assert.match(adult, /volumeChangeMl=\{targetResult\.fluidOnlyAdjustmentMl\}/)
+  const reservoirIdx = adult.indexOf('id="ahd-reservoir-level"')
+  assert.ok(reservoirIdx > adult.indexOf('label="수술 중 예상 Hct (%)"'))
+  assert.ok(reservoirIdx < adult.indexOf('id="ahd-pump-desired"'))
+})

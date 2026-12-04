@@ -16,6 +16,8 @@ import {
   DEFAULT_KRC_INFUSION_MODE,
   type KrcInfusionMode,
 } from "@/lib/adult-hct"
+import { hctToBloodColor, predictReservoirLevel, type ReservoirStatus } from "@/lib/reservoir"
+import ReservoirVisual from "@/components/reservoir-visual"
 
 // Visual identity per KRC infusion mode so the toggle, result cards and
 // target cards read the same colour/label everywhere.
@@ -43,6 +45,35 @@ const KRC_MODE_STYLE: Record<KrcInfusionMode, {
     card: "border-orange-300 bg-orange-50",
     badge: "bg-orange-500 text-white",
   },
+}
+
+const RESERVOIR_STATUS_TEXT: Record<ReservoirStatus, string | null> = {
+  ok: null,
+  low: "저수위 구간 (≤200 mL)",
+  over: "Reservoir 용량 초과",
+  empty: "Reservoir level 부족 · 이 변화량은 불가능",
+}
+
+// Reservoir level after a net circuit change, or null when no level was entered.
+function reservoirAfter(levelText: string, volumeChangeMl: number) {
+  if (levelText.trim() === "") return null
+  try {
+    return predictReservoirLevel(Number(levelText), volumeChangeMl)
+  } catch {
+    return null
+  }
+}
+
+function ReservoirLine({ levelText, volumeChangeMl }: { levelText: string; volumeChangeMl: number }) {
+  const r = reservoirAfter(levelText, volumeChangeMl)
+  if (!r) return null
+  const warn = RESERVOIR_STATUS_TEXT[r.predictedStatus]
+  return (
+    <p className={"mt-1 text-xs " + (warn ? "font-semibold text-red-700" : "text-slate-600")}>
+      Reservoir {format(r.currentLevelMl, 0)} → {format(Math.max(0, r.predictedLevelMl), 0)} mL
+      {warn && " · " + warn}
+    </p>
+  )
 }
 
 function isKrcMode(value: string): value is KrcInfusionMode {
@@ -173,6 +204,7 @@ export default function AdultHctPredictCalculator() {
   const [krcModeRaw, setKrcModeRaw] = useState<string>(DEFAULT_KRC_INFUSION_MODE)
   const krcMode: KrcInfusionMode = isKrcMode(krcModeRaw) ? krcModeRaw : DEFAULT_KRC_INFUSION_MODE
   const krcStyle = KRC_MODE_STYLE[krcMode]
+  const [reservoirLevel, setReservoirLevel] = useState("")
 
   // Patient Workspace only: shared weight/Pre Hct and saved inputs (no effect in quick mode).
   const workspaceSync = useWorkspaceSync("adult-hct", {
@@ -187,6 +219,7 @@ export default function AdultHctPredictCalculator() {
     plannedKrcUnits: { value: plannedKrcUnits, set: setPlannedKrcUnits },
     desiredOnPumpHct: { value: desiredOnPumpHct, set: setDesiredOnPumpHct },
     krcMode: { value: krcModeRaw, set: setKrcModeRaw },
+    reservoirLevel: { value: reservoirLevel, set: setReservoirLevel },
   })
 
   const preResult = useMemo(() => {
@@ -251,6 +284,16 @@ export default function AdultHctPredictCalculator() {
     }
   }, [currentEstimatedVolume, currentHct, productHct, desiredOnPumpHct])
 
+  // Net circuit change from the planned interventions shows up as reservoir level change.
+  const reservoirNow = useMemo(() => reservoirAfter(reservoirLevel, 0), [reservoirLevel])
+  const reservoirForecast = useMemo(() => {
+    if (!onPumpResult?.plannedFeasible) return null
+    return reservoirAfter(reservoirLevel, onPumpResult.finalVolumeMl - onPumpResult.baselineVolumeMl)
+  }, [onPumpResult, reservoirLevel])
+  const reservoirLevelInvalid = reservoirLevel.trim() !== "" && reservoirNow === null
+  const hasPlannedChange = !!onPumpResult && (onPumpResult.krcAddedMl > 0 || onPumpResult.crystalloidAddedMl > 0 || onPumpResult.fluidRemovedMl > 0)
+  const currentHctValue = currentHct.trim() === "" ? null : asNumber(currentHct)
+
   const reset = () => {
     setWeight("")
     setBloodVolumeCoefficient(String(ADULT_BLOOD_VOLUME_ML_PER_KG))
@@ -263,6 +306,7 @@ export default function AdultHctPredictCalculator() {
     setPlannedKrcUnits("")
     setDesiredOnPumpHct("")
     setKrcModeRaw(DEFAULT_KRC_INFUSION_MODE)
+    setReservoirLevel("")
     workspaceSync.refillPatient()
   }
 
@@ -439,6 +483,84 @@ export default function AdultHctPredictCalculator() {
               value={onPumpResult?.plannedFeasible ? format(onPumpResult.totalUfMl, 0) + " mL" : "—"}
               caption={krcMode === "matched-uf" ? "KRC 동량 HF/UF + 별도로 입력한 제거량" : "별도로 입력한 제거량만 (KRC 동량 HF/UF 없음)"} />
           </div>
+          <div className="grid grid-cols-1 items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[230px_1fr]">
+            <div className="order-2 flex justify-center sm:order-1">
+              <ReservoirVisual
+                currentLevelMl={reservoirNow?.currentLevelMl ?? null}
+                predictedLevelMl={reservoirForecast?.predictedLevelMl ?? null}
+                currentHctPercent={currentHctValue !== null && Number.isFinite(currentHctValue) ? currentHctValue : null}
+                predictedHctPercent={onPumpResult?.plannedFeasible ? onPumpResult.predictedHctPercent : null}
+                predictedStatus={reservoirForecast?.predictedStatus ?? null}
+              />
+            </div>
+            <div className="order-1 space-y-3 sm:order-2">
+              <NumericField id="ahd-reservoir-level" label="Reservoir level (mL)" value={reservoirLevel} onChange={setReservoirLevel} min="0"
+                note="선택 입력 · 현재 reservoir 눈금 값" />
+              {reservoirLevelInvalid && <p className="text-xs text-amber-800" role="alert">Reservoir level은 0 이상의 숫자로 입력해주세요.</p>}
+              {reservoirNow && (
+                <dl className="space-y-1.5 text-sm" aria-live="polite">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="whitespace-nowrap text-slate-600">현재 level</dt>
+                    <dd className="flex flex-wrap items-center justify-end gap-x-2 font-semibold tabular-nums">
+                      {currentHctValue !== null && Number.isFinite(currentHctValue) && (
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-slate-500">
+                          <span className="inline-block size-3 rounded-full ring-1 ring-black/10" style={{ backgroundColor: hctToBloodColor(currentHctValue) }} />
+                          Hct {format(currentHctValue)}%
+                        </span>
+                      )}
+                      {format(reservoirNow.currentLevelMl, 0)} mL
+                    </dd>
+                  </div>
+                  {onPumpResult?.plannedFeasible && (
+                    <>
+                      {onPumpResult.crystalloidAddedMl > 0 && (
+                        <div className="flex justify-between gap-3 text-xs text-slate-500"><span>Crystalloid 추가</span><span className="tabular-nums">+{format(onPumpResult.crystalloidAddedMl, 0)} mL</span></div>
+                      )}
+                      {onPumpResult.fluidRemovedMl > 0 && (
+                        <div className="flex justify-between gap-3 text-xs text-slate-500"><span>UF/HF 제거</span><span className="tabular-nums">−{format(onPumpResult.fluidRemovedMl, 0)} mL</span></div>
+                      )}
+                      {onPumpResult.krcAddedMl > 0 && (
+                        <div className="flex justify-between gap-3 text-xs text-slate-500">
+                          <span>KRC {onPumpResult.krcUnits} unit {krcMode === "matched-uf" ? "(동량 HF/UF로 상쇄)" : "(HF 없음)"}</span>
+                          <span className="tabular-nums">{krcMode === "matched-uf" ? "±0" : "+" + format(onPumpResult.krcNetVolumeMl, 0)} mL</span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {reservoirForecast && hasPlannedChange && (
+                    <div className={"flex items-center justify-between gap-3 border-t pt-1.5 " + (RESERVOIR_STATUS_TEXT[reservoirForecast.predictedStatus] ? "text-red-700" : "")}>
+                      <dt className="whitespace-nowrap font-semibold">예상 level</dt>
+                      <dd className="flex flex-wrap items-center justify-end gap-x-2 text-lg font-bold tabular-nums">
+                        {onPumpResult?.predictedHctPercent != null && (
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-slate-500">
+                            <span className="inline-block size-3 rounded-full ring-1 ring-black/10" style={{ backgroundColor: hctToBloodColor(onPumpResult.predictedHctPercent) }} />
+                            Hct {format(onPumpResult.predictedHctPercent)}%
+                          </span>
+                        )}
+                        {format(Math.max(0, reservoirForecast.predictedLevelMl), 0)} mL
+                        <span className="text-xs font-semibold text-slate-500">
+                          ({reservoirForecast.volumeChangeMl >= 0 ? "+" : "−"}{format(Math.abs(reservoirForecast.volumeChangeMl), 0)})
+                        </span>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+              {reservoirForecast && RESERVOIR_STATUS_TEXT[reservoirForecast.predictedStatus] && (
+                <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs font-semibold text-red-800" role="alert">
+                  {RESERVOIR_STATUS_TEXT[reservoirForecast.predictedStatus]}
+                </p>
+              )}
+              {reservoirNow && krcMode === "matched-uf" && (onPumpResult?.krcAddedMl ?? 0) > 0 && (
+                <p className="text-xs text-slate-500">
+                  동량 HF/UF 모드: KRC를 먼저 주입하면 HF가 따라잡기 전까지 일시적으로 최대 +{format(onPumpResult!.krcAddedMl, 0)} mL 올라갈 수 있습니다.
+                </p>
+              )}
+              <p className="text-xs text-slate-500">
+                순수 circuit volume 변화가 모두 reservoir level에 반영된다고 가정한 근사입니다. 환자 쪽 volume shift, suction 회수, drainage 변화는 반영하지 않습니다. 혈액 색은 Hct에 따른 시각적 표현입니다.
+              </p>
+            </div>
+          </div>
           <section aria-labelledby="ahd-target-heading" className="space-y-4 rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-4 sm:p-5">
             <div className="border-b border-indigo-200 pb-3">
               <h3 id="ahd-target-heading" className="text-lg font-bold text-indigo-950 sm:text-xl">목표 Hct 맞추기</h3>
@@ -482,6 +604,7 @@ export default function AdultHctPredictCalculator() {
                         {" · "}HF/UF {format(targetResult.requiredKrcUnits * KRC_VOLUME_ML_PER_UNIT, 0)} mL 동량 제거
                         {" · "}최종 Volume {format(targetResult.baselineVolumeMl, 0)} mL
                       </p>
+                      <ReservoirLine levelText={reservoirLevel} volumeChangeMl={0} />
                     </>
                   ) : (
                     <p className="mt-2 text-sm text-amber-800">
@@ -510,6 +633,7 @@ export default function AdultHctPredictCalculator() {
                         {targetResult.volumeAddUnits} unit 주입 시 예상 Hct {format(targetResult.volumeAddProjectedHctPercent ?? 0)}%
                         {" · "}Volume +{format(targetResult.volumeAddMl ?? 0, 0)} mL → {format(targetResult.volumeAddFinalVolumeMl ?? 0, 0)} mL
                       </p>
+                      <ReservoirLine levelText={reservoirLevel} volumeChangeMl={targetResult.volumeAddMl ?? 0} />
                       <p className="mt-1 text-xs text-orange-800">HF 없이 KRC 용량이 그대로 추가되므로 reservoir 여유 용량을 확인하세요.</p>
                     </>
                   ) : (
@@ -533,6 +657,9 @@ export default function AdultHctPredictCalculator() {
                         ? "음수 (−): UF/HF 제거"
                         : "추가·제거가 필요하지 않습니다."}
                   </p>
+                  {targetResult.fluidOnlyAdjustmentMl !== null && (
+                    <ReservoirLine levelText={reservoirLevel} volumeChangeMl={targetResult.fluidOnlyAdjustmentMl} />
+                  )}
                   <p className="mt-1 text-xs text-slate-500">
                     KRC 없이 적혈구량이 유지된다고 가정하며, 유체 변화량이 임상적으로 시행 가능한지를 의미하지는 않습니다.
                   </p>
