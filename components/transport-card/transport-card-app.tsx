@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, CreditCard, Lock, RefreshCw, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import {
+  type CardKind,
   type CardReservation,
   NAME_MAX,
   NOTE_MAX,
@@ -488,12 +489,19 @@ function DayDetail({
   // 취소는 누구나 할 수 있으므로, 예약한 본인이 맞는지 확인 창을 한 번 더 띄운다.
   const [pendingCancel, setPendingCancel] = useState<CardReservation | null>(null)
   // 교통비카드가 이미 예약된 날: 부서카드로 쓸지, 다른 시간에 잠깐 교통비카드를 쓸지 먼저 묻는다.
-  const [plan, setPlan] = useState<"dept" | "later" | null>(null)
+  // 카드 종류: 기본 교통비카드, 부서카드를 먼저 쓰려는 사람은 직접 선택.
+  const [card, setCard] = useState<CardKind>("transport")
+  // 교통비카드를 골랐는데 그날 이미 교통비카드 예약이 있으면 "다른 시간에 잠깐" 쓰는지 확인.
+  const [later, setLater] = useState(false)
   const transportTaken = items.filter((r) => r.card !== "dept")
-  const needsChoice = transportTaken.length > 0
-  const card = needsChoice && plan === "dept" ? "dept" : "transport"
-  const noteRequired = needsChoice && plan === "later"
-  const canSubmit = !!name.trim() && (!needsChoice || plan !== null) && (!noteRequired || !!note.trim())
+  const deptTaken = items.filter((r) => r.card === "dept")
+  const needsChoice = card === "transport" && transportTaken.length > 0
+  const noteRequired = needsChoice && later
+  const canSubmit = !!name.trim() && (!needsChoice || later) && (!noteRequired || !!note.trim())
+  const chooseCard = (next: CardKind) => {
+    setCard(next)
+    setLater(false)
+  }
 
   useEffect(() => {
     try {
@@ -530,7 +538,8 @@ function DayDetail({
     }
     onChanged(data.reservations)
     setNote("")
-    setPlan(null)
+    setCard("transport")
+    setLater(false)
     toast.success(`${formatDateLabel(date)} ${trimmed} ${card === "dept" ? "부서카드 " : ""}예약 완료`)
   }
 
@@ -632,47 +641,6 @@ function DayDetail({
       </AlertDialog>
 
       <form onSubmit={add} className="space-y-2 border-t border-[#EEF3F2] pt-3">
-        {needsChoice && (
-          <div className="space-y-2 rounded-lg bg-[#FFF8E6] px-3 py-2.5">
-            <p className="text-xs leading-5 text-[#8A5A00]">
-              이 날은 이미 {transportTaken.map((r) => r.name).join(", ")} 님이 교통비카드를 예약했습니다. 어떻게 쓰실
-              예정인가요?
-            </p>
-            <div role="radiogroup" aria-label="사용 방법" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={plan === "dept"}
-                onClick={() => setPlan("dept")}
-                className={
-                  "min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors " +
-                  (plan === "dept"
-                    ? "border-[#C2620A] bg-[#C2620A] text-white"
-                    : "border-[#F2C79B] bg-white text-[#9A3412] hover:bg-[#FFF3E6]")
-                }
-              >
-                부서카드로 쓸게요
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={plan === "later"}
-                onClick={() => setPlan("later")}
-                className={
-                  "min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors " +
-                  (plan === "later"
-                    ? "border-[#006B6E] bg-[#006B6E] text-white"
-                    : "border-[#CFDCDA] bg-white text-[#18323B] hover:bg-[#F4FAF9]")
-                }
-              >
-                다른 시간에 잠깐 교통비카드 쓸게요
-              </button>
-            </div>
-            {plan === "later" && (
-              <p className="text-xs leading-5 text-[#8A5A00]">언제 쓰실지 메모에 적어 주세요. 달력에 같이 표시됩니다.</p>
-            )}
-          </div>
-        )}
         {members.length > 0 && (
           <div role="group" aria-label="이름 선택" className="flex flex-wrap gap-1.5">
             {members.map((m) => {
@@ -694,6 +662,82 @@ function DayDetail({
                 </button>
               )
             })}
+          </div>
+        )}
+        <div role="radiogroup" aria-label="카드 종류" className="grid grid-cols-2 gap-1.5">
+          {(
+            [
+              { kind: "transport", label: "교통비카드" },
+              { kind: "dept", label: "부서카드" },
+            ] as const
+          ).map(({ kind, label }) => {
+            const active = card === kind
+            return (
+              <button
+                key={kind}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => chooseCard(kind)}
+                className={
+                  "min-h-10 rounded-lg border text-sm font-semibold transition-colors " +
+                  (active
+                    ? kind === "dept"
+                      ? "border-[#C2620A] bg-[#C2620A] text-white"
+                      : "border-[#006B6E] bg-[#006B6E] text-white"
+                    : kind === "dept"
+                      ? "border-[#F2C79B] bg-white text-[#9A3412] hover:bg-[#FFF3E6]"
+                      : "border-[#CFDCDA] bg-white text-[#18323B] hover:bg-[#F4FAF9]")
+                }
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+        {card === "dept" && deptTaken.length > 0 && (
+          <p className="rounded-lg bg-[#FFF3E6] px-3 py-2 text-xs leading-5 text-[#9A3412]">
+            이 날은 이미 {deptTaken.map((r) => r.name).join(", ")} 님이 부서카드를 예약했습니다. 같은 날 쓰려면 미리 서로
+            확인해 주세요.
+          </p>
+        )}
+        {needsChoice && (
+          <div className="space-y-2 rounded-lg bg-[#FFF8E6] px-3 py-2.5">
+            <p className="text-xs leading-5 text-[#8A5A00]">
+              이 날은 이미 {transportTaken.map((r) => r.name).join(", ")} 님이 교통비카드를 예약했습니다. 어떻게 쓰실
+              예정인가요?
+            </p>
+            <div role="radiogroup" aria-label="사용 방법" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={false}
+                onClick={() => chooseCard("dept")}
+                className={
+                  "min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors " +
+                  "border-[#F2C79B] bg-white text-[#9A3412] hover:bg-[#FFF3E6]"
+                }
+              >
+                부서카드로 쓸게요
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={later}
+                onClick={() => setLater(true)}
+                className={
+                  "min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors " +
+                  (later
+                    ? "border-[#006B6E] bg-[#006B6E] text-white"
+                    : "border-[#CFDCDA] bg-white text-[#18323B] hover:bg-[#F4FAF9]")
+                }
+              >
+                다른 시간에 잠깐 교통비카드 쓸게요
+              </button>
+            </div>
+            {later && (
+              <p className="text-xs leading-5 text-[#8A5A00]">언제 쓰실지 메모에 적어 주세요. 달력에 같이 표시됩니다.</p>
+            )}
           </div>
         )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[9rem_1fr_auto]">
