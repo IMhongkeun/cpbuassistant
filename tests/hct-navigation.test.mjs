@@ -61,8 +61,8 @@ test("Desired Hct uses measured Current Hct and the initial CPB volume independe
   assert.match(adult, /requiredKrcExactMl/)
   assert.match(adult, /requiredKrcEquivalentUnits/)
   assert.match(adult, /fluidOnlyAdjustmentMl/)
-  assert.match(adult, /필요 KRC · 동량 HF\/UF/)
-  assert.match(adult, /필요 KRC · HF 없이 추가/)
-  assert.match(adult, /Crystalloid 추가 또는 UF\/HF 제거만 할 때/)
+  assert.match(adult, /필요 KRC · HF O \(Volume 유지\)/)
+  assert.match(adult, /필요 KRC · HF X \(Volume 증가\)/)
+  assert.match(adult, /Crystalloid 추가 또는 HF 제거만 할 때/)
 })
 
