@@ -345,3 +345,10 @@ test("AHD reservoir panel: optional level input, synced, reset, and SVG visual",
   assert.ok(reservoirIdx > adult.indexOf('label="수술 중 예상 Hct (%)"'))
   assert.ok(reservoirIdx < adult.indexOf('id="ahd-pump-desired"'))
 })
+
+test("pre-CPB whole-unit KRC result is emphasized as a changing value", () => {
+  const adult = readFileSync(new URL("../components/adult-hct-predict-calculator.tsx", import.meta.url), "utf8")
+  assert.match(adult, /KRC를 1 unit씩 사용할 경우/)
+  assert.match(adult, /text-3xl font-extrabold text-teal-700">\{format\(preResult\.wholeKrcProjectedHctPercent\)\}%/)
+  assert.match(adult, /aria-live="polite"/)
+})

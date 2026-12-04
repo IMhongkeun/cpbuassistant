@@ -412,12 +412,21 @@ export default function AdultHctPredictCalculator() {
             />
           </div>
           {preResult && preResult.feasible && preResult.minimumWholeKrcUnits !== null && (
-            <p className="text-xs text-slate-600">
-              KRC를 1 unit씩 사용할 경우: {preResult.minimumWholeKrcUnits} unit
-              {preResult.wholeKrcProjectedHctPercent !== null
-                ? " → 예상 Hct " + format(preResult.wholeKrcProjectedHctPercent) + "%"
-                : " — 완전한 unit 용량이 priming volume을 초과함"}
-            </p>
+            <div className="rounded-xl border-2 border-teal-300 bg-teal-50 p-4" aria-live="polite">
+              <p className="text-xs font-semibold text-teal-800">KRC를 1 unit씩 사용할 경우</p>
+              {preResult.wholeKrcProjectedHctPercent !== null ? (
+                <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums text-slate-900">
+                  <span className="text-2xl font-bold">{preResult.minimumWholeKrcUnits} unit</span>
+                  <span aria-hidden="true" className="text-xl font-bold text-teal-600">→</span>
+                  <span className="text-sm font-semibold text-slate-600">예상 Hct</span>
+                  <span className="text-3xl font-extrabold text-teal-700">{format(preResult.wholeKrcProjectedHctPercent)}%</span>
+                </p>
+              ) : (
+                <p className="mt-1 text-sm font-semibold text-amber-800">
+                  {preResult.minimumWholeKrcUnits} unit — 완전한 unit 용량이 priming volume을 초과함
+                </p>
+              )}
+            </div>
           )}
           {!preResult && <p className="text-sm text-amber-700" role="status">Shared setup의 유효한 값을 입력해주세요.</p>}
           {preResult && !desiredPreHct.trim() && (
