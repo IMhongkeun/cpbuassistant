@@ -155,3 +155,10 @@ test("card kind: 교통비카드 기본, 부서카드 저장", async () => {
   const store = parseStore({ reservations: [r("a", "2026-12-10", "혜란"), { ...r("b", "2026-12-10", "다정"), card: "dept" }] })
   assert.deepEqual(store.reservations.map((x) => x.card), ["transport", "dept"])
 })
+
+test("weak ETag from compressed reads is normalized for ifMatch", async () => {
+  const { normalizeEtag } = await import("../lib/transport-card.ts")
+  assert.equal(normalizeEtag('W/"e28185affcc0a954fb9cefe8c869e14c"'), '"e28185affcc0a954fb9cefe8c869e14c"')
+  assert.equal(normalizeEtag('"abc"'), '"abc"')
+  assert.equal(normalizeEtag(' w/"abc" '), '"abc"')
+})
