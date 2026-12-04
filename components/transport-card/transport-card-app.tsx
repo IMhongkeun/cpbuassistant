@@ -267,7 +267,7 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
           <button
             type="button"
             onClick={goToday}
-            className="ml-1 h-9 rounded-lg border border-[#DFE9E7] px-3 text-xs font-medium text-[#536a70] hover:bg-[#F4FAF9]"
+            className="ml-1 h-9 shrink-0 whitespace-nowrap rounded-lg border border-[#DFE9E7] px-3 text-xs font-medium text-[#536a70] hover:bg-[#F4FAF9]"
           >
             오늘
           </button>
@@ -305,9 +305,9 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
                 type="button"
                 onClick={() => pick(cell.key, cell.inMonth)}
                 aria-pressed={isSelected}
-                aria-label={`${formatDateLabel(cell.key)}${holiday ? ` ${holiday.name}` : ""}${items.length ? `, 예약 ${items.map((r) => r.name).join(", ")}` : ""}`}
+                aria-label={`${formatDateLabel(cell.key)}${holiday ? ` ${holiday.name}` : ""}${items.length ? `, 예약 ${items.map((r) => `${r.card === "dept" ? "부서카드 " : ""}${r.name}${r.note ? `(${r.note})` : ""}`).join(", ")}` : ""}`}
                 className={
-                  "flex min-h-[4.25rem] flex-col items-stretch gap-0.5 p-1 text-left align-top transition-colors sm:min-h-[5.5rem] sm:p-1.5 " +
+                  "flex min-h-[4.25rem] flex-col items-stretch gap-0.5 px-0.5 py-1 text-left align-top transition-colors sm:min-h-[5.5rem] sm:p-1.5 " +
                   (cell.inMonth ? "bg-white " : "bg-[#F7FAF9] ") +
                   (isSelected ? "outline outline-2 -outline-offset-2 outline-[#006B6E] " : "hover:bg-[#F4FAF9] ")
                 }
@@ -342,11 +342,29 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
                   <span
                     key={r.id}
                     className={
-                      "truncate rounded px-1 py-px text-[0.6875rem] font-medium leading-4 sm:text-xs " +
-                      (cell.inMonth ? "bg-[#E3F2F0] text-[#005559]" : "bg-[#EEF2F2] text-[#8A9A9C]")
+                      "flex min-w-0 flex-col rounded px-0.5 py-px sm:px-1 " +
+                      (!cell.inMonth
+                        ? "bg-[#EEF2F2] text-[#8A9A9C]"
+                        : r.card === "dept"
+                          ? "bg-[#FFEDD5] text-[#9A3412]"
+                          : "bg-[#E3F2F0] text-[#005559]")
                     }
                   >
-                    {r.name}
+                    <span className="truncate text-[0.6875rem] font-medium leading-4 tracking-[-0.04em] sm:text-xs sm:tracking-normal">
+                      {r.card === "dept" && <span className="mr-0.5 text-[0.5625rem] font-semibold sm:text-[0.625rem]">부서</span>}
+                      {r.name}
+                    </span>
+                    {r.note && (
+                      // 메모는 달력에서도 바로 보이게 (좁은 칸에서는 두 줄까지, 전체는 날짜를 누르면 보임)
+                      <span
+                        className={
+                          "line-clamp-2 break-keep text-[0.5625rem] [overflow-wrap:anywhere] leading-[0.75rem] sm:text-[0.625rem] " +
+                          (!cell.inMonth ? "text-[#9AA8AA]" : r.card === "dept" ? "text-[#B4541B]" : "text-[#3F6F70]")
+                        }
+                      >
+                        {r.note}
+                      </span>
+                    )}
                   </span>
                 ))}
                 {items.length > 2 && (
@@ -393,7 +411,10 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
                   <span className="w-[6.5rem] shrink-0 text-[#536a70]">
                     {formatDateLabel(r.date)}
                   </span>
-                  <span className="font-semibold text-[#18323B]">{r.name}</span>
+                  <span className="shrink-0 font-semibold text-[#18323B]">
+                    {r.name}
+                    {r.card === "dept" && <DeptBadge className="ml-1" />}
+                  </span>
                   {r.note && <span className="min-w-0 truncate text-xs text-[#657a7e]">{r.note}</span>}
                   {r.date === today && (
                     <span className="ml-auto shrink-0 rounded bg-[#006B6E] px-1.5 py-px text-[0.6875rem] font-semibold text-white">
@@ -407,6 +428,19 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
         )}
       </section>
     </>
+  )
+}
+
+function DeptBadge({ className = "" }: { className?: string }) {
+  return (
+    <span
+      className={
+        "inline-flex items-center rounded bg-[#FFEDD5] px-1.5 py-px align-middle text-[0.6875rem] font-semibold text-[#9A3412] " +
+        className
+      }
+    >
+      부서카드
+    </span>
   )
 }
 
@@ -437,6 +471,13 @@ function DayDetail({
   const [name, setName] = useState("")
   const [note, setNote] = useState("")
   const [confirmId, setConfirmId] = useState<string | null>(null)
+  // 교통비카드가 이미 예약된 날: 부서카드로 쓸지, 다른 시간에 잠깐 교통비카드를 쓸지 먼저 묻는다.
+  const [plan, setPlan] = useState<"dept" | "later" | null>(null)
+  const transportTaken = items.filter((r) => r.card !== "dept")
+  const needsChoice = transportTaken.length > 0
+  const card = needsChoice && plan === "dept" ? "dept" : "transport"
+  const noteRequired = needsChoice && plan === "later"
+  const canSubmit = !!name.trim() && (!needsChoice || plan !== null) && (!noteRequired || !!note.trim())
 
   useEffect(() => {
     try {
@@ -457,12 +498,12 @@ function DayDetail({
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
     const trimmed = name.trim()
-    if (!trimmed || busy) return
+    if (!trimmed || busy || !canSubmit) return
     const result = await runMutation(() =>
       api<{ reservations: CardReservation[] }>("/api/card/reservations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, name: trimmed, note }),
+        body: JSON.stringify({ date, name: trimmed, note, card }),
       }).catch(() => ({ status: 0, data: { reservations: [] as CardReservation[], error: "네트워크 오류입니다." } })),
     )
     if (!result) return
@@ -479,7 +520,8 @@ function DayDetail({
     }
     onChanged(data.reservations)
     setNote("")
-    toast.success(`${formatDateLabel(date)} ${trimmed} 예약 완료`)
+    setPlan(null)
+    toast.success(`${formatDateLabel(date)} ${trimmed} ${card === "dept" ? "부서카드 " : ""}예약 완료`)
   }
 
   const remove = async (r: CardReservation) => {
@@ -524,7 +566,10 @@ function DayDetail({
           {items.map((r) => (
             <li key={r.id} className="flex items-center gap-2 rounded-lg border border-[#E3ECEA] bg-[#F7FAF9] px-3 py-2">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#18323B]">{r.name}</p>
+                <p className="text-sm font-semibold text-[#18323B]">
+                  {r.name}
+                  {r.card === "dept" && <DeptBadge className="ml-1.5" />}
+                </p>
                 {r.note && <p className="break-words text-xs text-[#536a70]">{r.note}</p>}
               </div>
               <button
@@ -548,10 +593,46 @@ function DayDetail({
       )}
 
       <form onSubmit={add} className="space-y-2 border-t border-[#EEF3F2] pt-3">
-        {items.length > 0 && (
-          <p className="rounded-lg bg-[#FFF8E6] px-3 py-2 text-xs leading-5 text-[#8A5A00]">
-            이 날은 이미 {items.map((r) => r.name).join(", ")} 님 예약이 있습니다. 같은 날 쓰려면 미리 서로 확인해 주세요.
-          </p>
+        {needsChoice && (
+          <div className="space-y-2 rounded-lg bg-[#FFF8E6] px-3 py-2.5">
+            <p className="text-xs leading-5 text-[#8A5A00]">
+              이 날은 이미 {transportTaken.map((r) => r.name).join(", ")} 님이 교통비카드를 예약했습니다. 어떻게 쓰실
+              예정인가요?
+            </p>
+            <div role="radiogroup" aria-label="사용 방법" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={plan === "dept"}
+                onClick={() => setPlan("dept")}
+                className={
+                  "min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors " +
+                  (plan === "dept"
+                    ? "border-[#C2620A] bg-[#C2620A] text-white"
+                    : "border-[#F2C79B] bg-white text-[#9A3412] hover:bg-[#FFF3E6]")
+                }
+              >
+                부서카드로 쓸게요
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={plan === "later"}
+                onClick={() => setPlan("later")}
+                className={
+                  "min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors " +
+                  (plan === "later"
+                    ? "border-[#006B6E] bg-[#006B6E] text-white"
+                    : "border-[#CFDCDA] bg-white text-[#18323B] hover:bg-[#F4FAF9]")
+                }
+              >
+                다른 시간에 잠깐 교통비카드 쓸게요
+              </button>
+            </div>
+            {plan === "later" && (
+              <p className="text-xs leading-5 text-[#8A5A00]">언제 쓰실지 메모에 적어 주세요. 달력에 같이 표시됩니다.</p>
+            )}
+          </div>
         )}
         {members.length > 0 && (
           <div role="group" aria-label="이름 선택" className="flex flex-wrap gap-1.5">
@@ -590,16 +671,20 @@ function DayDetail({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={NOTE_MAX}
-            placeholder="메모(선택)"
+            placeholder={noteRequired ? "사용 시간 (필수) 예: 점심 12시" : "메모(선택)"}
             aria-label="메모"
+            aria-required={noteRequired}
             className="h-11 rounded-lg border border-[#CFDCDA] px-3 text-base outline-none focus:border-[#006B6E] focus:ring-2 focus:ring-[#006B6E]/15 sm:text-sm"
           />
           <button
             type="submit"
-            disabled={busy || !name.trim()}
-            className="h-11 rounded-lg bg-[#006B6E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#005559] disabled:opacity-50"
+            disabled={busy || !canSubmit}
+            className={
+              "h-11 whitespace-nowrap rounded-lg px-5 text-sm font-semibold text-white transition-colors disabled:opacity-50 " +
+              (card === "dept" ? "bg-[#C2620A] hover:bg-[#A85408]" : "bg-[#006B6E] hover:bg-[#005559]")
+            }
           >
-            {busy ? "저장 중…" : "예약하기"}
+            {busy ? "저장 중…" : card === "dept" ? "부서카드로 예약" : "예약하기"}
           </button>
         </div>
       </form>

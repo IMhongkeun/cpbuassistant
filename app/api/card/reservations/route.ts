@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     body = {}
   }
   const today = seoulDateKey()
-  const checked = validateReservationInput({ date: body.date, name: body.name, note: body.note }, today)
+  const checked = validateReservationInput({ date: body.date, name: body.name, note: body.note, card: body.card }, today)
   if (!checked.ok) return json({ error: checked.error }, 400)
 
   const reservation: CardReservation = {
