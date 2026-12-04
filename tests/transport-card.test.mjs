@@ -44,7 +44,7 @@ test("dayDiff counts calendar days", () => {
 test("reservation input validation and cleanup", () => {
   const today = "2026-12-04"
   const ok = validateReservationInput({ date: "2026-12-10", name: "  홍길동\n ", note: " 야간  CABG " }, today)
-  assert.deepEqual(ok, { ok: true, value: { date: "2026-12-10", name: "홍길동", note: "야간 CABG" } })
+  assert.deepEqual(ok, { ok: true, value: { date: "2026-12-10", name: "홍길동", note: "야간 CABG", card: "transport" } })
   assert.equal(validateReservationInput({ date: "2026-12-10", name: "   " }, today).ok, false)
   assert.equal(validateReservationInput({ date: "2026-02-30", name: "a" }, today).ok, false)
   assert.equal(validateReservationInput({ date: "2029-12-10", name: "a" }, today).ok, false)
@@ -139,4 +139,19 @@ test("member list parsing keeps order, trims and dedupes", async () => {
   assert.deepEqual(parseMembers(undefined), [])
   assert.deepEqual(parseMembers(""), [])
   assert.equal(parseMembers(Array.from({ length: 80 }, (_, i) => `n${i}`).join(",")).length, 60)
+})
+
+test("card kind: 교통비카드 기본, 부서카드 저장", async () => {
+  const { toCardKind } = await import("../lib/transport-card.ts")
+  assert.equal(toCardKind("dept"), "dept")
+  assert.equal(toCardKind(undefined), "transport")
+  assert.equal(toCardKind("anything"), "transport")
+  const today = "2026-12-04"
+  const v1 = validateReservationInput({ date: "2026-12-10", name: "다정", card: "dept" }, today)
+  assert.equal(v1.ok && v1.value.card, "dept")
+  const v2 = validateReservationInput({ date: "2026-12-10", name: "다정" }, today)
+  assert.equal(v2.ok && v2.value.card, "transport")
+  // 예전 저장분(카드 필드 없음)은 교통비카드로 읽힌다
+  const store = parseStore({ reservations: [r("a", "2026-12-10", "혜란"), { ...r("b", "2026-12-10", "다정"), card: "dept" }] })
+  assert.deepEqual(store.reservations.map((x) => x.card), ["transport", "dept"])
 })

@@ -1,8 +1,17 @@
 // 교통비카드(부서 공용 법인카드) 사용 예약 — 순수 로직.
 // 서버(API route)와 클라이언트(달력 UI), 테스트에서 함께 사용한다.
 
+/** transport = 교통비카드(기본), dept = 부서카드(교통비카드가 이미 예약된 날 급할 때) */
+export type CardKind = "transport" | "dept"
+
+export function toCardKind(value: unknown): CardKind {
+  return value === "dept" ? "dept" : "transport"
+}
+
 export type CardReservation = {
   id: string
+  /** 예전 저장분에는 없을 수 있음 → 교통비카드로 취급 */
+  card?: CardKind
   /** 사용 예정일, 로컬(서울) 기준 YYYY-MM-DD */
   date: string
   name: string
@@ -95,10 +104,10 @@ export function parseMembers(raw: string | undefined | null): string[] {
   return out
 }
 
-export type ReservationInput = { date: unknown; name: unknown; note?: unknown }
+export type ReservationInput = { date: unknown; name: unknown; note?: unknown; card?: unknown }
 
 export type ValidationResult =
-  | { ok: true; value: { date: string; name: string; note: string } }
+  | { ok: true; value: { date: string; name: string; note: string; card: CardKind } }
   | { ok: false; error: string }
 
 export function validateReservationInput(input: ReservationInput, today: string): ValidationResult {
@@ -109,7 +118,7 @@ export function validateReservationInput(input: ReservationInput, today: string)
   const diff = dayDiff(today, input.date)
   if (diff < -KEEP_PAST_DAYS) return { ok: false, error: "너무 오래된 날짜입니다." }
   if (diff > MAX_FUTURE_DAYS) return { ok: false, error: "너무 먼 미래 날짜입니다." }
-  return { ok: true, value: { date: input.date, name, note } }
+  return { ok: true, value: { date: input.date, name, note, card: toCardKind(input.card) } }
 }
 
 /** 저장 파일을 읽을 때 형식이 어긋난 항목은 버린다. */
@@ -130,6 +139,7 @@ export function parseStore(raw: unknown): CardStore {
       date: r.date,
       name,
       note: cleanText(r.note, NOTE_MAX),
+      card: toCardKind(r.card),
       createdAt: typeof r.createdAt === "string" ? r.createdAt : "",
     })
   }
