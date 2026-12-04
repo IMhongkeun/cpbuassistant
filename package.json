@@ -13,7 +13,8 @@
     "test:o2er": "node --experimental-strip-types --test tests/o2er.test.mjs",
     "test:workspace": "node --experimental-strip-types --test tests/patient-workspace.test.mjs",
     "test:o2er-log": "node --experimental-strip-types --test tests/o2er-log.test.mjs",
-    "test:echo": "node --experimental-strip-types --test tests/echo-zscore.test.mjs"
+    "test:echo": "node --experimental-strip-types --test tests/echo-zscore.test.mjs",
+    "test:card": "node --experimental-strip-types --test tests/transport-card.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
@@ -45,6 +46,7 @@
     "@radix-ui/react-toggle-group": "1.1.1",
     "@radix-ui/react-tooltip": "1.1.6",
     "@vercel/analytics": "1.3.1",
+    "@vercel/blob": "^2.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "1.0.4",
