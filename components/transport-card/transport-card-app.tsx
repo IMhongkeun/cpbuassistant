@@ -267,7 +267,7 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
           <button
             type="button"
             onClick={goToday}
-            className="ml-1 h-9 rounded-lg border border-[#DFE9E7] px-3 text-xs font-medium text-[#536a70] hover:bg-[#F4FAF9]"
+            className="ml-1 h-9 shrink-0 whitespace-nowrap rounded-lg border border-[#DFE9E7] px-3 text-xs font-medium text-[#536a70] hover:bg-[#F4FAF9]"
           >
             오늘
           </button>
@@ -305,9 +305,9 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
                 type="button"
                 onClick={() => pick(cell.key, cell.inMonth)}
                 aria-pressed={isSelected}
-                aria-label={`${formatDateLabel(cell.key)}${holiday ? ` ${holiday.name}` : ""}${items.length ? `, 예약 ${items.map((r) => r.name).join(", ")}` : ""}`}
+                aria-label={`${formatDateLabel(cell.key)}${holiday ? ` ${holiday.name}` : ""}${items.length ? `, 예약 ${items.map((r) => (r.note ? `${r.name}(${r.note})` : r.name)).join(", ")}` : ""}`}
                 className={
-                  "flex min-h-[4.25rem] flex-col items-stretch gap-0.5 p-1 text-left align-top transition-colors sm:min-h-[5.5rem] sm:p-1.5 " +
+                  "flex min-h-[4.25rem] flex-col items-stretch gap-0.5 px-0.5 py-1 text-left align-top transition-colors sm:min-h-[5.5rem] sm:p-1.5 " +
                   (cell.inMonth ? "bg-white " : "bg-[#F7FAF9] ") +
                   (isSelected ? "outline outline-2 -outline-offset-2 outline-[#006B6E] " : "hover:bg-[#F4FAF9] ")
                 }
@@ -342,11 +342,22 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
                   <span
                     key={r.id}
                     className={
-                      "truncate rounded px-1 py-px text-[0.6875rem] font-medium leading-4 sm:text-xs " +
+                      "flex min-w-0 flex-col rounded px-0.5 py-px sm:px-1 " +
                       (cell.inMonth ? "bg-[#E3F2F0] text-[#005559]" : "bg-[#EEF2F2] text-[#8A9A9C]")
                     }
                   >
-                    {r.name}
+                    <span className="truncate text-[0.6875rem] font-medium leading-4 tracking-[-0.04em] sm:text-xs sm:tracking-normal">{r.name}</span>
+                    {r.note && (
+                      // 메모는 달력에서도 바로 보이게 (좁은 칸에서는 두 줄까지, 전체는 날짜를 누르면 보임)
+                      <span
+                        className={
+                          "line-clamp-2 break-keep text-[0.5625rem] [overflow-wrap:anywhere] leading-[0.75rem] sm:text-[0.625rem] " +
+                          (cell.inMonth ? "text-[#3F6F70]" : "text-[#9AA8AA]")
+                        }
+                      >
+                        {r.note}
+                      </span>
+                    )}
                   </span>
                 ))}
                 {items.length > 2 && (
