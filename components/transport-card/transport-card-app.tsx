@@ -11,7 +11,8 @@ import {
   dayDiff,
   formatDateLabel,
   groupByDate,
-  localDateKey,
+  isValidDateKey,
+  seoulDateKey,
 } from "@/lib/transport-card"
 
 type AuthState = "checking" | "locked" | "unconfigured" | "open"
@@ -138,31 +139,43 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
 }
 
 function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
-  const [today, setToday] = useState(() => localDateKey(new Date()))
-  const [view, setView] = useState(() => {
-    const now = new Date()
-    return { year: now.getFullYear(), month: now.getMonth() }
-  })
+  // 예약 날짜는 서버와 같은 서울 기준으로 맞춘다 (기기 시간대와 무관).
+  const [today, setToday] = useState(() => seoulDateKey())
+  const [view, setView] = useState(() => monthOf(seoulDateKey()))
   const [selected, setSelected] = useState(today)
   const [reservations, setReservations] = useState<CardReservation[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const detailRef = useRef<HTMLDivElement>(null)
+  // 목록을 바꾸는 일(조회 시작·예약·취소)마다 1씩 증가.
+  // 조회 응답이 도착했을 때 값이 바뀌어 있으면 더 새로운 목록이 이미 반영된 것이므로 버린다.
+  const epoch = useRef(0)
+
+  const applyMutation = useCallback((list: CardReservation[]) => {
+    epoch.current++
+    setReservations(list)
+  }, [])
 
   const load = useCallback(
     async (quiet = false) => {
       if (!quiet) setLoading(true)
+      const started = ++epoch.current
       try {
-        const { status, data } = await api<{ reservations: CardReservation[] }>("/api/card/reservations")
+        const { status, data } = await api<{ reservations: CardReservation[]; today?: string }>(
+          "/api/card/reservations",
+        )
         if (status === 401) return onUnauthorized()
         if (status !== 200) throw new Error(data.error ?? "불러오지 못했습니다.")
+        setToday(isValidDateKey(data.today) ? data.today : seoulDateKey())
+        if (started !== epoch.current) return
         setReservations(data.reservations ?? [])
         setLoadError("")
       } catch (error) {
-        setLoadError(error instanceof Error ? error.message : "불러오지 못했습니다.")
+        if (started === epoch.current) {
+          setLoadError(error instanceof Error ? error.message : "불러오지 못했습니다.")
+        }
       } finally {
         setLoading(false)
-        setToday(localDateKey(new Date()))
       }
     },
     [onUnauthorized],
@@ -194,9 +207,10 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
     })
 
   const goToday = () => {
-    const now = new Date()
-    setView({ year: now.getFullYear(), month: now.getMonth() })
-    setSelected(localDateKey(now))
+    const key = seoulDateKey()
+    setToday(key)
+    setView(monthOf(key))
+    setSelected(key)
   }
 
   const pick = (key: string, inMonth: boolean) => {
@@ -319,7 +333,7 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
           date={selected}
           today={today}
           items={byDate.get(selected) ?? []}
-          onChanged={setReservations}
+          onChanged={applyMutation}
           onUnauthorized={onUnauthorized}
         />
       </div>
@@ -357,6 +371,11 @@ function CardCalendar({ onUnauthorized }: { onUnauthorized: () => void }) {
       </section>
     </>
   )
+}
+
+function monthOf(key: string) {
+  const [y, m] = key.split("-").map(Number)
+  return { year: y, month: m - 1 }
 }
 
 function DayDetail({
