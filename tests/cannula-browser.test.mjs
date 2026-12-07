@@ -77,6 +77,38 @@ test("MC2 standard-body imports retain exactly three size curves and original me
     "compact comparison labels must retain paired sizes (28/36 Fr)")
 })
 
+// PerfusionTools main 01d5fba4a26191b8cab794061a233b979dfdaaa9, data/cannula-pressure-drop.json
+test("EOPA uses the re-digitized 0–200 mmHg chart without an additional scale factor", () => {
+  const expected = new Map([
+    ["18 Fr", { count: 27, first: [0.11,0.8], last: [6,156.9], sample: [3.05,41.1] }],
+    ["20 Fr", { count: 25, first: [0.11,0.8], last: [6,110.1], sample: [3.05,29.3] }],
+    ["22 Fr", { count: 25, first: [0.11,0.8], last: [6,66.7], sample: [3.05,18.5] }],
+    ["24 Fr", { count: 26, first: [0.01,0.9], last: [6,36.9], sample: [2.94,10.1] }],
+  ])
+  const curves = source.items.filter((item) => item.model === "EOPA Arterial Cannulae")
+  assert.equal(curves.length, expected.size)
+  assert.deepEqual(new Set(curves.map((item) => item.size)), new Set(expected.keys()))
+  for (const item of curves) {
+    const reference = expected.get(item.size)
+    assert.equal(item.testMedium, "Water")
+    assert.equal(item.semanticType, "pressure-drop")
+    assert.equal(item.points.length, reference.count)
+    assert.deepEqual(item.points[0], reference.first)
+    assert.deepEqual(item.points.at(-1), reference.last)
+    assert.deepEqual(item.points[12], reference.sample)
+    assert.equal(estimateCannulaCurvePressure(item, 6), reference.last[1])
+    assert.equal(estimateCannulaCurvePressure(item, reference.first[0] - 0.001), null)
+    assert.equal(estimateCannulaCurvePressure(item, 6.001), null)
+    assert.ok(!item.points.some(([flow]) => flow === 0))
+    const [left, right] = item.points.slice(11, 13)
+    const midpoint = (left[0] + right[0]) / 2
+    assert.ok(Math.abs(estimateCannulaCurvePressure(item, midpoint) -
+      (left[1] + right[1]) / 2) < 1e-9)
+    const chart = buildCannulaChartRows([item])
+    assert.equal(chart.find((row) => row.flow === 6)?.[item.id], reference.last[1])
+  }
+})
+
 test("source curves are finite, ordered and keep signed Avalon drainage", () => {
   for (const item of source.items) {
     assert.ok(item.points.length >= 2, item.id)
