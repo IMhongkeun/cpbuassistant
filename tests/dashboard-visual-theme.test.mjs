@@ -90,11 +90,19 @@ test("three PCS subtabs fit mobile grid tracks without forced no-wrap", () => {
   assert.match(rules, /padding:\s*\.6rem\s*\.25rem\s*;/)
 })
 
-test("PHN tab subtitle identifies department PA lookup scope and keeps its source limit", () => {
+test("PHN tab identifies Haycock and keeps legacy department PA lookup separate and bounded", () => {
   const echo = read("components/echo-zscore-tool.tsx")
   assert.match(echo, /<TabsTrigger value="phn"[^>]*flex-col/)
   assert.match(echo, /PHN \(Lopez 2017\)/)
-  assert.match(echo, /부서 참고표 포함: MPA·RPA·LPA \(BSA ≤ 0\.7 m²\)/)
-  assert.match(echo, /if \(bsa <= 0\.7 && \(s === "MPA" \|\| s === "RPA" \|\| s === "LPA"\)\)/)
-  assert.match(echo, /const sd = c\.sd \* pow \* 10/)
+  assert.match(echo, /Haycock · 부서 참고표 별도/)
+  assert.match(echo, /resolveEchoBsa\(height, weight, manualBsa, "haycock"\)/)
+  assert.match(echo, /phnBand\(bsa, c\)/)
+  assert.match(echo, /부서 참고표 · MPA \/ RPA \/ LPA \(기존 방식\)/)
+  assert.match(echo, /논문 PHN 순수 회귀식과 별도입니다/)
+  assert.match(echo, /검증된 PHN Z-score로 해석하지 마세요/)
+  assert.match(echo, /const departmentBsa = Number\(mosteller\.toFixed\(2\)\)/)
+  assert.match(echo, /const hasDepartment = departmentBsa >= 0\.1 && departmentBsa <= 0\.7/)
+  assert.match(echo, /hasDepartment && !isBlocked \?/)
+  assert.match(echo, /Mosteller BSA 0\.10–0\.70 m² 범위에서만 표시됩니다/)
+  assert.match(echo, /interpLookup\(LOOKUP_PEDS\[s\],departmentBsa\)\+z\*COEFF\[s\]\.sd\*Math\.sqrt\(departmentBsa\)\*10/)
 })
